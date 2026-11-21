@@ -84,7 +84,9 @@ async function requestMic() {
 
 
 // A switch with options is a choice between them instead, starting at its
-// default, and one with voices a choice of the browser's voices, by name.
+// default, one with voices a choice of the browser's voices, by name, or the
+// speech server's, with server, and one with text a box to type in. shown()
+// says whether the settings page shows it now.
 // check() says why a switch can't work, e.g. after a permission was revoked;
 // enable(), which defaults to check(), may also ask the browser for what it
 // needs. needs lists the switches it does nothing without, and the settings
@@ -202,6 +204,26 @@ const SWITCHES = [
     check: speechProblem,
   },
   {
+    key: 'readWith',
+    group: 'Voice output',
+    label: 'Read with',
+    description: "Your browser's voices, or a speech server of your own, which keeps what's read on your network.",
+    options: [
+      ['browser', 'Browser'],
+      ['server', 'Speech server'],
+    ],
+    default: 'browser',
+  },
+  {
+    key: 'speechServer',
+    group: 'Voice output',
+    label: 'Speech server',
+    description: 'Its address, e.g. http://localhost:8880/v1, and API key, kept in this tab only.',
+    text: true,
+    default: '',
+    shown: () => settings.readWith === 'server',
+  },
+  {
     key: 'voice',
     group: 'Voice output',
     wide: true,
@@ -209,6 +231,18 @@ const SWITCHES = [
     description: 'Online voices send what they read to Google or Microsoft.',
     voices: true,
     default: '',
+    shown: () => settings.readWith !== 'server',
+  },
+  {
+    key: 'serverVoice',
+    group: 'Voice output',
+    wide: true,
+    label: 'Voice',
+    description: "Which of your speech server's voices reads aloud.",
+    voices: true,
+    server: true,
+    default: '',
+    shown: () => settings.readWith === 'server',
   },
   {
     key: 'readingSpeed',
@@ -260,7 +294,7 @@ function loadSettings() {
       const value = stored?.[item.key];
       const valid = item.options
         ? item.options.some(([option]) => option === value)
-        : typeof value === (item.voices ? 'string' : 'boolean');
+        : typeof value === (item.voices || item.text ? 'string' : 'boolean');
       return [item.key, valid ? value : DEFAULT_SETTINGS[item.key]];
     }),
   );
@@ -2091,8 +2125,208 @@ const ko = [
 ], Co = ["abbreviation", "biblioref", "glossref", "noteref", "pagebreak"], Ro = ["biblioref", "glossref"], Io = ["audio", "video", "image", "figure", "math", "table", "cover"], Po = ["cell", "rowheader"], Ao = ["separator"]; new Set(Co); new Set(Io); new Set(Po); new Set(Ao); new Set(Ro);
 new Set(ko);
 
+// Reading aloud with a speech server of your own, one with OpenAI's API such
+// as Kokoro-FastAPI: its voices from GET /v1/audio/voices, and each sentence
+// from POST /v1/audio/speech, played in turn through an AudioContext.
+
+
+// The server's API key, kept for this tab only, out of localStorage, as
+// Canvas keeps its Voice input key.
+const KEY_STORAGE = 'openhands-voice:speech-server-key';
+function serverKey() {
+  try {
+    return window.sessionStorage.getItem(KEY_STORAGE) ?? '';
+  } catch {
+    return '';
+  }
+}
+function setServerKey(key) {
+  try {
+    if (key) window.sessionStorage.setItem(KEY_STORAGE, key);
+    else window.sessionStorage.removeItem(KEY_STORAGE);
+  } catch {
+    // Then it's not kept.
+  }
+}
+
+// Whether Speech server is picked, with an address.
+const usingServer = () => settings.readWith === 'server' && !!settings.speechServer.trim();
+
+// The server's address for a path, e.g. http://localhost:8880 or
+// http://localhost:8880/v1 for /v1/audio/speech.
+const endpoint = (path) =>
+  `${settings.speechServer.trim().replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/audio/${path}`;
+
+async function request(path, init = {}) {
+  const key = serverKey();
+  const headers = { ...init.headers, ...(key ? { Authorization: `Bearer ${key}` } : {}) };
+  let response;
+  try {
+    response = await window.fetch(endpoint(path), { ...init, headers });
+  } catch {
+    throw new Error(`Couldn't reach ${settings.speechServer.trim()}`);
+  }
+  if (!response.ok) throw new Error(`The speech server answered ${response.status}`);
+  return response;
+}
+
+// The server's voices, by name, for the address they're from, and why it
+// last failed, if it did, which the settings page says, and whoever watches
+// hears of.
+let voices$J = [];
+let voicesFor = null;
+let loading$1 = null;
+let problem = null;
+let onChange = () => {};
+
+const serverVoices = () => (voicesFor === settings.speechServer ? voices$J : []);
+const serverProblem = () => (usingServer() ? problem : null);
+function watchServer(callback) {
+  onChange = callback;
+  return () => {
+    onChange = () => {};
+  };
+}
+
+function setProblem(next) {
+  if (next === problem) return;
+  problem = next;
+  onChange();
+}
+const failed = (error) =>
+  setProblem(`${error.message}, so your browser's voices read aloud instead.`);
+
+// Kokoro-FastAPI lists {"voices": ["af_heart", …]}; others list voices as
+// objects, or by themselves.
+const voiceNames = (body) =>
+  (Array.isArray(body) ? body : (body?.voices ?? body?.data ?? []))
+    .map((voice) => (typeof voice === 'string' ? voice : (voice?.id ?? voice?.voice_id ?? voice?.name)))
+    .filter((name) => typeof name === 'string' && name);
+
+// Asks the server for its voices, once per address, or again with force,
+// e.g. as the settings page opens.
+function loadServerVoices({ force = false } = {}) {
+  if (!usingServer()) return Promise.resolve();
+  const address = settings.speechServer;
+  if (!force && (voicesFor === address || loading$1?.address === address)) return loading$1?.promise ?? Promise.resolve();
+  const promise = request('voices')
+    .then((response) => response.json())
+    .then(
+      (body) => {
+        voices$J = voiceNames(body);
+        voicesFor = address;
+        setProblem(null);
+      },
+      (error) => {
+        voices$J = [];
+        voicesFor = address;
+        failed(error);
+      },
+    )
+    .finally(() => {
+      if (loading$1?.promise === promise) loading$1 = null;
+    });
+  loading$1 = { address, promise };
+  return promise;
+}
+
+// The voice to read with: the one named, or picked, or the server's first.
+// OpenAI's own voice names are understood by Kokoro-FastAPI too.
+const voiceFor = (name) => name || settings.serverVoice || serverVoices()[0] || 'alloy';
+
+// The AudioContext replies play through, made, or woken, as you click, as
+// browsers only let a page play sound after one.
+let context = null;
+function wakeServerAudio() {
+  const Context = window.AudioContext ?? window.webkitAudioContext;
+  if (!Context) return null;
+  context ??= new Context();
+  context.resume?.();
+  return context;
+}
+function closeServerAudio() {
+  Promise.resolve(context?.close?.()).catch(() => {});
+  context = null;
+}
+
+// Plays the sentences in the voice, speed and volume given, fetching each
+// one while the one before plays. onDone runs once the last has played;
+// onFailed with the sentences not yet played, if the server fails first.
+// Returns what stops it.
+function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
+  const audio = wakeServerAudio();
+  let stopped = false;
+  let source = null;
+  if (!audio) {
+    onFailed(sentences);
+    return () => {};
+  }
+  const fetched = new Map();
+  const fetchSentence = (index) => {
+    if (!fetched.has(index)) {
+      const body = {
+        model: 'tts-1',
+        input: sentences[index],
+        voice: voiceFor(name),
+        speed: rate,
+        response_format: 'mp3',
+      };
+      fetched.set(
+        index,
+        request('speech', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+          .then((response) => response.arrayBuffer())
+          .then((data) => audio.decodeAudioData(data)),
+      );
+      // Unplayed ones don't fail on their own.
+      fetched.get(index).catch(() => {});
+    }
+    return fetched.get(index);
+  };
+  const play = async (index) => {
+    if (index >= sentences.length) {
+      onDone();
+      return;
+    }
+    let buffer;
+    try {
+      buffer = await fetchSentence(index);
+    } catch (error) {
+      if (stopped) return;
+      failed(error);
+      onFailed(sentences.slice(index));
+      return;
+    }
+    if (stopped) return;
+    setProblem(null);
+    if (index + 1 < sentences.length) fetchSentence(index + 1);
+    source = audio.createBufferSource();
+    source.buffer = buffer;
+    const gain = audio.createGain();
+    gain.gain.value = volume;
+    source.connect(gain).connect(audio.destination);
+    source.onended = () => {
+      if (!stopped) play(index + 1);
+    };
+    source.start();
+  };
+  play(0);
+  return () => {
+    stopped = true;
+    try {
+      source?.stop();
+    } catch {
+      // It had ended.
+    }
+  };
+}
+
 // Reading aloud with the browser's voices: the Voice and Reading speed
-// settings, with Readium Speech finding, rating and ranking the voices.
+// settings, with Readium Speech finding, rating and ranking the voices; or
+// with a speech server of your own, falling back to the browser's voices.
 
 
 // Only English voices so far.
@@ -2347,12 +2581,15 @@ function chosenVoice(name = settings.voice) {
 // refers to it, so they're kept until the next read.
 let queued = [];
 let reader = null;
+let stopServer = null;
 
 // Stops what's being read, telling whoever asked for it.
 function stopSpeaking() {
   const stopped = reader;
   reader = null;
   queued = [];
+  stopServer?.();
+  stopServer = null;
   const synth = window.speechSynthesis;
   if (synth?.speaking || synth?.pending) synth.cancel();
   stopped?.onStopped?.();
@@ -2364,9 +2601,39 @@ function stopSpeaking() {
 // it's stopped first, e.g. by another read.
 function read(sentences, { onDone, onStopped, name } = {}) {
   stopSpeaking();
+  // As you click, e.g. the mic's first press, so replies can play later.
+  if (usingServer()) wakeServerAudio();
+  const spoken = sentences.filter((sentence) => sentence.trim());
+  if (usingServer() && spoken.length) {
+    const mine = { onStopped };
+    reader = mine;
+    stopServer = playOnServer(spoken, {
+      name,
+      rate: chosen('readingSpeed'),
+      volume: volume(),
+      onDone: () => {
+        if (reader !== mine) return;
+        reader = null;
+        stopServer = null;
+        onDone?.();
+      },
+      // The rest is read by the browser, for the same reader.
+      onFailed: (rest) => {
+        if (reader !== mine) return;
+        stopServer = null;
+        readWithBrowser(rest, mine, onDone);
+      },
+    });
+    return;
+  }
+  readWithBrowser(sentences, { onStopped }, onDone, name);
+}
+
+function readWithBrowser(sentences, mine, onDone, name) {
   const voice = speechProblem() ? null : chosenVoice(name);
   // Nothing on this device can read it, and the browser's choice may not be.
   if (speechProblem() || (!voice && settings.onDeviceOnly) || !sentences.length) {
+    if (reader === mine) reader = null;
     onDone?.();
     return;
   }
@@ -2378,7 +2645,6 @@ function read(sentences, { onDone, onStopped, name } = {}) {
     utterance.volume = volume();
     return utterance;
   });
-  const mine = { onStopped };
   reader = mine;
   const done = () => {
     if (reader !== mine) return;
@@ -2395,6 +2661,10 @@ function read(sentences, { onDone, onStopped, name } = {}) {
 
 // Readium's sample sentence in a voice, by its name, or the chosen one.
 function previewVoice(name) {
+  if (usingServer()) {
+    read([sample.replace('{name}', name || 'your speech server')], { name });
+    return;
+  }
   const voice = chosenVoice(name);
   const known = voice && ranked.find((item) => nameOf(item) === voice.name);
   const label = known ? labelOf(known) : (voice?.name ?? 'your browser');
@@ -2471,23 +2741,39 @@ const SAMPLE_DELAY_MS = 400;
 let sampleTimer = 0;
 const cancelSample = () => clearTimeout(sampleTimer);
 
+// The speech server's voices, as the Voice setting lists them while it's
+// picked, in one group, and what Automatic reads with.
+function serverChoices() {
+  const voices = serverVoices();
+  const automatic = voices.length ? `The server's first voice: ${voices[0]}` : 'No voices from the server';
+  return {
+    groups: voices.length ? [['Speech server', voices.map((name) => ({ name, label: name, details: '' }))]] : [],
+    automatic: serverProblem() ? "Your browser's voices, until the server answers" : automatic,
+    unlisted: (name) => ({ label: name, details: 'Not on this server' }),
+  };
+}
+
 // The voice picked, as the Voice list shows it.
-function pickedVoice(name) {
-  if (!name) return { label: 'Automatic', details: automaticDetails() };
-  for (const [, voices] of voiceGroups()) {
+function pickedVoice(choices, name) {
+  if (!name) return { label: 'Automatic', details: choices.automatic };
+  for (const [, voices] of choices.groups) {
     const voice = voices.find((each) => each.name === name);
     if (voice) return voice;
   }
-  return unlistedVoice(name);
+  return choices.unlisted(name);
 }
 
 // The voice picked, with a button reading a sample in it, above the
-// browser's voices as a list to pick from: each with its quality and whether
-// it's online underneath, under their region, with Automatic first and a
-// saved voice this device doesn't have kept as it is. Picking one saves it
-// at once and, once you've settled on it, reads a sample in it. reveal()
-// scrolls the list to the voice picked, once it's on the page.
+// browser's voices, or the speech server's, as a list to pick from: each
+// with its quality and whether it's online underneath, under their region,
+// with Automatic first and a saved voice this device doesn't have kept as it
+// is. Picking one saves it at once and, once you've settled on it, reads a
+// sample in it. reveal() scrolls the list to the voice picked, once it's on
+// the page.
 function buildVoiceChoice(item, onChange) {
+  const choices = item.server
+    ? serverChoices()
+    : { groups: voiceGroups(), automatic: automaticDetails(), unlisted: unlistedVoice };
   const id = `voice-${item.key}`;
   const options = [];
   const option = (value, label, details) => {
@@ -2496,7 +2782,7 @@ function buildVoiceChoice(item, onChange) {
     input.name = id;
     input.dataset.testid = `${id}-radio`;
     input.value = value;
-    input.checked = value === settings.voice;
+    input.checked = value === settings[item.key];
     options.push(input);
     const row = el(
       'label',
@@ -2520,17 +2806,18 @@ function buildVoiceChoice(item, onChange) {
       ...rows,
     );
   const unlisted = (name) => {
-    const { label, details } = unlistedVoice(name);
+    const { label, details } = choices.unlisted(name);
     return option(name, label, details);
   };
-  const groups = voiceGroups();
-  const known = groups.some(([, voices]) => voices.some(({ name }) => name === settings.voice));
+  const { groups } = choices;
+  const saved = settings[item.key];
+  const known = groups.some(([, voices]) => voices.some(({ name }) => name === saved));
   // Long lists scroll, as voices can number in the dozens.
   const box = el(
     'div',
     'relative flex min-w-0 flex-col rounded-lg border border-border bg-base-secondary p-1',
-    option('', 'Automatic', automaticDetails()),
-    ...(settings.voice && !known ? [unlisted(settings.voice)] : []),
+    option('', 'Automatic', choices.automatic),
+    ...(saved && !known ? [unlisted(saved)] : []),
     ...groups.map(([title, voices]) =>
       group(title, ...voices.map(({ name, label, details }) => option(name, label, details))),
     ),
@@ -2540,14 +2827,14 @@ function buildVoiceChoice(item, onChange) {
   const list = el('fieldset', 'flex min-w-0 flex-col gap-2 pt-1', el('legend', 'sr-only', item.label), box);
   list.dataset.testid = `${id}-list`;
   list.setAttribute('aria-describedby', `${id}-hint`);
-  const picked = () => options.find((input) => input.checked)?.value ?? settings.voice;
+  const picked = () => options.find((input) => input.checked)?.value ?? settings[item.key];
 
   const name = el('span', 'text-sm text-contrast');
   const details = el('span', HINT_CLASS);
   const current = el('p', 'flex min-w-0 flex-col', name, details);
   current.dataset.testid = `${id}-current`;
   const showPicked = () => {
-    const voice = pickedVoice(picked());
+    const voice = pickedVoice(choices, picked());
     name.textContent = voice.label;
     details.textContent = voice.details;
     for (const input of options) input.closest('label').classList.toggle('bg-tertiary', input.checked);
@@ -2563,7 +2850,7 @@ function buildVoiceChoice(item, onChange) {
   const hint = rowHint(item, id);
   const preview = textButton('voice-preview', 'Preview', () => previewVoice(picked()));
   // Without speech, there's nothing to pick or hear.
-  const problem = speechProblem();
+  const problem = !item.server && speechProblem();
   if (problem) {
     list.disabled = true;
     list.hidden = true;
@@ -2587,6 +2874,42 @@ function buildVoiceChoice(item, onChange) {
     if (chosen) box.scrollTop = chosen.offsetTop - (box.clientHeight - chosen.offsetHeight) / 2;
   };
   return { row, reveal };
+}
+
+// A text box under its label, saved as it changes, as Canvas's settings
+// fields look.
+function textField(id, label, value, onSave) {
+  const input = el('input', SELECT_CLASS.replace(' cursor-pointer', ''));
+  input.id = id;
+  input.dataset.testid = id;
+  input.value = value;
+  input.addEventListener('change', () => onSave(input.value.trim()));
+  return [input, el('label', 'flex min-w-0 w-full flex-col gap-2.5', labelText(label), input)];
+}
+
+// The speech server's address and API key, and why it can't be used, if
+// it can't. The key stays in this tab only.
+function buildServerFields(item, onChange, onKey) {
+  const id = `voice-${item.key}`;
+  const [address, addressField] = textField(id, item.label, settings[item.key], (value) =>
+    onChange({ ...settings, [item.key]: value }),
+  );
+  address.type = 'url';
+  address.placeholder = 'http://localhost:8880/v1';
+  address.setAttribute('aria-describedby', `${id}-hint`);
+  const [key, keyField] = textField(`${id}-key`, 'API key', serverKey(), (value) => {
+    setServerKey(value);
+    onKey();
+  });
+  key.type = 'password';
+  key.autocomplete = 'off';
+  const hint = rowHint(item, id);
+  const status = el('p', 'text-xs leading-5 text-contrast', serverProblem() ?? '');
+  status.dataset.testid = `${id}-status`;
+  status.setAttribute('role', 'status');
+  status.hidden = !serverProblem();
+  const fields = el('div', 'flex min-w-0 flex-col gap-4', addressField, keyField);
+  return { row: el('div', ROW_CLASS, fields, hint, status) };
 }
 
 // A switch with its label beside it, and its hint under the label's text.
@@ -2707,8 +3030,18 @@ function settingsPage(host, onChange) {
   // The settings before Reset, until you undo it or change one.
   let beforeReset = null;
 
-  // The voices listed depend on Keep voice on this device, as last drawn.
-  let onDeviceOnly = null;
+  // The voices listed depend on Keep voice on this device, and Read with
+  // and the speech server, as last drawn.
+  let drawn = null;
+  const drawnFor = () =>
+    [settings.onDeviceOnly, settings.readWith, settings.speechServer].join('\n');
+
+  // The speech server's voices, asked for again with force, e.g. with a new
+  // key, then drawn.
+  const loadServer = (options) =>
+    loadServerVoices(options).then(() => {
+      if (list) render();
+    });
 
   const change = (next) => {
     beforeReset = null;
@@ -2745,13 +3078,14 @@ function settingsPage(host, onChange) {
   function render() {
     if (!list) return;
     cancelSample();
-    onDeviceOnly = settings.onDeviceOnly;
+    drawn = drawnFor();
     const active = document.activeElement;
     const focused = list.contains(active) && active.dataset.testid;
     dependents = [];
     subgroups = [];
     reveal = null;
     const build = (item) => {
+      if (item.text) return buildServerFields(item, change, () => loadServer({ force: true }));
       if (item.voices) return ({ reveal } = buildVoiceChoice(item, change));
       return (item.options ? buildChoice : buildSwitch)(item, change);
     };
@@ -2759,7 +3093,7 @@ function settingsPage(host, onChange) {
       const rows = [];
       const boxes = new Map();
       let pair = null;
-      for (const item of SWITCHES.filter((each) => each.group === group)) {
+      for (const item of SWITCHES.filter((each) => each.group === group && (each.shown?.() ?? true))) {
         const { row } = build(item);
         // Each in a cell, as Canvas's are, a wide one across both, but a
         // paired one is hidden on its own, in its pair's cell.
@@ -2829,7 +3163,7 @@ function settingsPage(host, onChange) {
       el(
         'p',
         'max-w-2xl text-sm leading-5 text-tertiary-light',
-        'Talk with the agent and hear its replies. Settings are kept in this browser.',
+        "Talk with the agent and hear its replies, with your browser's voices or a speech server of your own. Settings are kept in this browser.",
       ),
     );
     const root = customizeLayout(host, header, own);
@@ -2843,6 +3177,7 @@ function settingsPage(host, onChange) {
     loadVoices().then(() => {
       if (list === own) render();
     });
+    loadServer({ force: true });
     // Canvas may clean up a mount after the next one has started.
     return () => {
       if (list === own) {
@@ -2858,8 +3193,10 @@ function settingsPage(host, onChange) {
   return {
     mount,
     refresh() {
-      if (settings.onDeviceOnly !== onDeviceOnly) render();
-      else showDependents();
+      if (drawnFor() !== drawn) {
+        render();
+        loadServer();
+      } else showDependents();
     },
     // Also when another tab clears storage.
     onStorage(key) {
@@ -4304,16 +4641,24 @@ function activate(host) {
       onDeviceRecognition,
       watchCanvas,
       // Readium finds the voices ahead of time, so reading starts at once,
-      // and any the browser finds later, which the settings page then lists.
+      // and any the browser finds later, which the settings page then lists,
+      // and the speech server's, when it's picked. The settings page says
+      // when the speech server fails, or works again.
       () => {
         const unwatchVoices = watchVoices(() => settingsView.voicesFound());
+        const unwatchServer = watchServer(() => settingsView.voicesFound());
         return {
           refresh() {
-            if (settings.autoSend || settings.readReplies || settings.readAloud) loadVoices();
+            if (settings.autoSend || settings.readReplies || settings.readAloud) {
+              loadVoices();
+              loadServerVoices();
+            }
           },
           dispose() {
             unwatchVoices();
+            unwatchServer();
             restoreVoicesHandler();
+            closeServerAudio();
           },
         };
       },

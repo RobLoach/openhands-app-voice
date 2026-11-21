@@ -12,6 +12,7 @@ import { loadSettings, saveSettings, settings } from './settings.js';
 import { settingsPage } from './pages.js';
 import { SETTINGS_PAGE, sidebarLinks, watchCustomizeMenu } from './customize.js';
 import { loadVoices, restoreVoicesHandler, watchVoices } from './speech.js';
+import { closeServerAudio, loadServerVoices, watchServer } from './speech-server.js';
 import { voiceChat } from './voice.js';
 import { readAloudButtons } from './read-aloud.js';
 import { keyboardShortcut } from './shortcut.js';
@@ -93,16 +94,24 @@ export function activate(host) {
       onDeviceRecognition,
       watchCanvas,
       // Readium finds the voices ahead of time, so reading starts at once,
-      // and any the browser finds later, which the settings page then lists.
+      // and any the browser finds later, which the settings page then lists,
+      // and the speech server's, when it's picked. The settings page says
+      // when the speech server fails, or works again.
       () => {
         const unwatchVoices = watchVoices(() => settingsView.voicesFound());
+        const unwatchServer = watchServer(() => settingsView.voicesFound());
         return {
           refresh() {
-            if (settings.autoSend || settings.readReplies || settings.readAloud) loadVoices();
+            if (settings.autoSend || settings.readReplies || settings.readAloud) {
+              loadVoices();
+              loadServerVoices();
+            }
           },
           dispose() {
             unwatchVoices();
+            unwatchServer();
             restoreVoicesHandler();
+            closeServerAudio();
           },
         };
       },

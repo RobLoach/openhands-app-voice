@@ -8,6 +8,13 @@ import { speechProblem } from './audio.js';
 import { recognitionStatus } from './recognition.js';
 import { canvasProblems } from './compat.js';
 import { automaticDetails, loadVoices, previewVoice, unlistedVoice, voiceGroups } from './speech.js';
+import {
+  loadServerVoices,
+  serverKey,
+  serverProblem,
+  serverVoices,
+  setServerKey,
+} from './speech-server.js';
 
 // Class strings mirror Canvas's ToggleSwitchVisual (src/ui/toggle-switch.tsx)
 // so the switch picks up the same compiled Tailwind styles. The checkbox it
@@ -76,23 +83,39 @@ const SAMPLE_DELAY_MS = 400;
 let sampleTimer = 0;
 const cancelSample = () => clearTimeout(sampleTimer);
 
+// The speech server's voices, as the Voice setting lists them while it's
+// picked, in one group, and what Automatic reads with.
+function serverChoices() {
+  const voices = serverVoices();
+  const automatic = voices.length ? `The server's first voice: ${voices[0]}` : 'No voices from the server';
+  return {
+    groups: voices.length ? [['Speech server', voices.map((name) => ({ name, label: name, details: '' }))]] : [],
+    automatic: serverProblem() ? "Your browser's voices, until the server answers" : automatic,
+    unlisted: (name) => ({ label: name, details: 'Not on this server' }),
+  };
+}
+
 // The voice picked, as the Voice list shows it.
-function pickedVoice(name) {
-  if (!name) return { label: 'Automatic', details: automaticDetails() };
-  for (const [, voices] of voiceGroups()) {
+function pickedVoice(choices, name) {
+  if (!name) return { label: 'Automatic', details: choices.automatic };
+  for (const [, voices] of choices.groups) {
     const voice = voices.find((each) => each.name === name);
     if (voice) return voice;
   }
-  return unlistedVoice(name);
+  return choices.unlisted(name);
 }
 
 // The voice picked, with a button reading a sample in it, above the
-// browser's voices as a list to pick from: each with its quality and whether
-// it's online underneath, under their region, with Automatic first and a
-// saved voice this device doesn't have kept as it is. Picking one saves it
-// at once and, once you've settled on it, reads a sample in it. reveal()
-// scrolls the list to the voice picked, once it's on the page.
+// browser's voices, or the speech server's, as a list to pick from: each
+// with its quality and whether it's online underneath, under their region,
+// with Automatic first and a saved voice this device doesn't have kept as it
+// is. Picking one saves it at once and, once you've settled on it, reads a
+// sample in it. reveal() scrolls the list to the voice picked, once it's on
+// the page.
 function buildVoiceChoice(item, onChange) {
+  const choices = item.server
+    ? serverChoices()
+    : { groups: voiceGroups(), automatic: automaticDetails(), unlisted: unlistedVoice };
   const id = `voice-${item.key}`;
   const options = [];
   const option = (value, label, details) => {
@@ -101,7 +124,7 @@ function buildVoiceChoice(item, onChange) {
     input.name = id;
     input.dataset.testid = `${id}-radio`;
     input.value = value;
-    input.checked = value === settings.voice;
+    input.checked = value === settings[item.key];
     options.push(input);
     const row = el(
       'label',
@@ -125,17 +148,18 @@ function buildVoiceChoice(item, onChange) {
       ...rows,
     );
   const unlisted = (name) => {
-    const { label, details } = unlistedVoice(name);
+    const { label, details } = choices.unlisted(name);
     return option(name, label, details);
   };
-  const groups = voiceGroups();
-  const known = groups.some(([, voices]) => voices.some(({ name }) => name === settings.voice));
+  const { groups } = choices;
+  const saved = settings[item.key];
+  const known = groups.some(([, voices]) => voices.some(({ name }) => name === saved));
   // Long lists scroll, as voices can number in the dozens.
   const box = el(
     'div',
     'relative flex min-w-0 flex-col rounded-lg border border-border bg-base-secondary p-1',
-    option('', 'Automatic', automaticDetails()),
-    ...(settings.voice && !known ? [unlisted(settings.voice)] : []),
+    option('', 'Automatic', choices.automatic),
+    ...(saved && !known ? [unlisted(saved)] : []),
     ...groups.map(([title, voices]) =>
       group(title, ...voices.map(({ name, label, details }) => option(name, label, details))),
     ),
@@ -145,14 +169,14 @@ function buildVoiceChoice(item, onChange) {
   const list = el('fieldset', 'flex min-w-0 flex-col gap-2 pt-1', el('legend', 'sr-only', item.label), box);
   list.dataset.testid = `${id}-list`;
   list.setAttribute('aria-describedby', `${id}-hint`);
-  const picked = () => options.find((input) => input.checked)?.value ?? settings.voice;
+  const picked = () => options.find((input) => input.checked)?.value ?? settings[item.key];
 
   const name = el('span', 'text-sm text-contrast');
   const details = el('span', HINT_CLASS);
   const current = el('p', 'flex min-w-0 flex-col', name, details);
   current.dataset.testid = `${id}-current`;
   const showPicked = () => {
-    const voice = pickedVoice(picked());
+    const voice = pickedVoice(choices, picked());
     name.textContent = voice.label;
     details.textContent = voice.details;
     for (const input of options) input.closest('label').classList.toggle('bg-tertiary', input.checked);
@@ -168,7 +192,7 @@ function buildVoiceChoice(item, onChange) {
   const hint = rowHint(item, id);
   const preview = textButton('voice-preview', 'Preview', () => previewVoice(picked()));
   // Without speech, there's nothing to pick or hear.
-  const problem = speechProblem();
+  const problem = !item.server && speechProblem();
   if (problem) {
     list.disabled = true;
     list.hidden = true;
@@ -192,6 +216,42 @@ function buildVoiceChoice(item, onChange) {
     if (chosen) box.scrollTop = chosen.offsetTop - (box.clientHeight - chosen.offsetHeight) / 2;
   };
   return { row, reveal };
+}
+
+// A text box under its label, saved as it changes, as Canvas's settings
+// fields look.
+function textField(id, label, value, onSave) {
+  const input = el('input', SELECT_CLASS.replace(' cursor-pointer', ''));
+  input.id = id;
+  input.dataset.testid = id;
+  input.value = value;
+  input.addEventListener('change', () => onSave(input.value.trim()));
+  return [input, el('label', 'flex min-w-0 w-full flex-col gap-2.5', labelText(label), input)];
+}
+
+// The speech server's address and API key, and why it can't be used, if
+// it can't. The key stays in this tab only.
+function buildServerFields(item, onChange, onKey) {
+  const id = `voice-${item.key}`;
+  const [address, addressField] = textField(id, item.label, settings[item.key], (value) =>
+    onChange({ ...settings, [item.key]: value }),
+  );
+  address.type = 'url';
+  address.placeholder = 'http://localhost:8880/v1';
+  address.setAttribute('aria-describedby', `${id}-hint`);
+  const [key, keyField] = textField(`${id}-key`, 'API key', serverKey(), (value) => {
+    setServerKey(value);
+    onKey();
+  });
+  key.type = 'password';
+  key.autocomplete = 'off';
+  const hint = rowHint(item, id);
+  const status = el('p', 'text-xs leading-5 text-contrast', serverProblem() ?? '');
+  status.dataset.testid = `${id}-status`;
+  status.setAttribute('role', 'status');
+  status.hidden = !serverProblem();
+  const fields = el('div', 'flex min-w-0 flex-col gap-4', addressField, keyField);
+  return { row: el('div', ROW_CLASS, fields, hint, status) };
 }
 
 // A switch with its label beside it, and its hint under the label's text.
@@ -312,8 +372,18 @@ export function settingsPage(host, onChange) {
   // The settings before Reset, until you undo it or change one.
   let beforeReset = null;
 
-  // The voices listed depend on Keep voice on this device, as last drawn.
-  let onDeviceOnly = null;
+  // The voices listed depend on Keep voice on this device, and Read with
+  // and the speech server, as last drawn.
+  let drawn = null;
+  const drawnFor = () =>
+    [settings.onDeviceOnly, settings.readWith, settings.speechServer].join('\n');
+
+  // The speech server's voices, asked for again with force, e.g. with a new
+  // key, then drawn.
+  const loadServer = (options) =>
+    loadServerVoices(options).then(() => {
+      if (list) render();
+    });
 
   const change = (next) => {
     beforeReset = null;
@@ -350,13 +420,14 @@ export function settingsPage(host, onChange) {
   function render() {
     if (!list) return;
     cancelSample();
-    onDeviceOnly = settings.onDeviceOnly;
+    drawn = drawnFor();
     const active = document.activeElement;
     const focused = list.contains(active) && active.dataset.testid;
     dependents = [];
     subgroups = [];
     reveal = null;
     const build = (item) => {
+      if (item.text) return buildServerFields(item, change, () => loadServer({ force: true }));
       if (item.voices) return ({ reveal } = buildVoiceChoice(item, change));
       return (item.options ? buildChoice : buildSwitch)(item, change);
     };
@@ -364,7 +435,7 @@ export function settingsPage(host, onChange) {
       const rows = [];
       const boxes = new Map();
       let pair = null;
-      for (const item of SWITCHES.filter((each) => each.group === group)) {
+      for (const item of SWITCHES.filter((each) => each.group === group && (each.shown?.() ?? true))) {
         const { row } = build(item);
         // Each in a cell, as Canvas's are, a wide one across both, but a
         // paired one is hidden on its own, in its pair's cell.
@@ -434,7 +505,7 @@ export function settingsPage(host, onChange) {
       el(
         'p',
         'max-w-2xl text-sm leading-5 text-tertiary-light',
-        'Talk with the agent and hear its replies. Settings are kept in this browser.',
+        "Talk with the agent and hear its replies, with your browser's voices or a speech server of your own. Settings are kept in this browser.",
       ),
     );
     const root = customizeLayout(host, header, own);
@@ -448,6 +519,7 @@ export function settingsPage(host, onChange) {
     loadVoices().then(() => {
       if (list === own) render();
     });
+    loadServer({ force: true });
     // Canvas may clean up a mount after the next one has started.
     return () => {
       if (list === own) {
@@ -463,8 +535,10 @@ export function settingsPage(host, onChange) {
   return {
     mount,
     refresh() {
-      if (settings.onDeviceOnly !== onDeviceOnly) render();
-      else showDependents();
+      if (drawnFor() !== drawn) {
+        render();
+        loadServer();
+      } else showDependents();
     },
     // Also when another tab clears storage.
     onStorage(key) {
