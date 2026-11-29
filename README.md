@@ -4,7 +4,7 @@ An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the age
 
 ## Features
 
-The settings page lists these under a heading for each group, laid out as Canvas's own settings pages are. A setting that does nothing without another is greyed out until you turn that one on, and **Reset settings** offers to **Undo**.
+The settings page lists these under a heading for each group, laid out as Canvas's own settings pages are. A setting that does nothing without another is hidden until you turn that one on, and **Reset settings** offers to **Undo**.
 
 ### Voice input
 
@@ -21,12 +21,12 @@ The settings page lists these under a heading for each group, laid out as Canvas
 
 | Name | What it does |
 | :-- | :-- |
+| **Keep voice on this device** | On by default. Keeps your voice on your device: what's read aloud only uses voices that run on it, and what you say to Canvas's mic is only recognised on it, so neither goes to Google or Microsoft. With no voice on your device to read with, nothing is read. Voices count as online when the browser says so, or when they're named as Microsoft's online ones, have network ids, or are Google's without a local id. Without a **Voice input** server under Canvas's **Settings**, its mic uses your browser's speech recognition, which this asks to work on your device: Chrome 139 and later can, once it downloads the language, which the settings page offers to do. Elsewhere Canvas's mic is blocked. Turn it off for the online voices, such as Edge's "Natural" ones and Chrome's Google voices, which often sound better. |
 | **Read replies aloud** | After you speak a message with Canvas's mic and it's sent, by you or by Send when the mic stops, reads the agent's reply aloud, keeping a phone's screen awake meanwhile. Code stays in the chat rather than being read out, and it tells you when the agent needs your confirmation or stops with an error. With Send when the mic stops and Listen again after a reply on too, it then turns the mic back on for your next message. Pressing a key while it waits or reads, or opening another conversation, stops it. |
 | **Read aloud buttons** | Adds a button beside the copy button on the agent's messages that reads the message aloud, or stops reading it. <kbd>Esc</kbd> stops it too. |
 | **Voice** | Which of your browser's English voices reads aloud. **Automatic** picks the best one for your region, as [Readium Speech](https://github.com/readium/speech) rates them. The list groups them by region, best first, with each one's quality and whether it sends what it reads online underneath, hides novelty voices, and reads a sample in each voice you pick, which **Preview** plays again. The settings page shows the voice picked above the list, which scrolls when it's long. |
 | **Reading speed** | How fast replies and messages are read, from 0.75× to 2×. |
 | **Volume** | How loud replies, messages and the listening chime are, from 25% to 100% of your device's volume. |
-| **Keep voice on this device** | On by default. Keeps your voice on your device: what's read aloud only uses voices that run on it, and what you say to Canvas's mic is only recognised on it, so neither goes to Google or Microsoft. With no voice on your device to read with, nothing is read. Voices count as online when the browser says so, or when they're named as Microsoft's online ones, have network ids, or are Google's without a local id. Without a **Voice input** server under Canvas's **Settings**, its mic uses your browser's speech recognition, which this asks to work on your device: Chrome 139 and later can, once it downloads the language, which the settings page offers to do. Elsewhere Canvas's mic is blocked. Turn it off for the online voices, such as Edge's "Natural" ones and Chrome's Google voices, which often sound better. |
 
 With both Send when the mic stops and Read replies aloud on, it's a voice conversation: speak, and Canvas sends it, reads the reply aloud, then, with Listen again after a reply on, as it is by default, listens again. With Read replies aloud off, it listens again once the reply arrives, without reading it.
 

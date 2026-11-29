@@ -83,9 +83,10 @@ async function requestMic() {
 // default, and one with voices a choice of the browser's voices, by name.
 // check() says why a switch can't work, e.g. after a permission was revoked;
 // enable(), which defaults to check(), may also ask the browser for what it
-// needs. needs lists the switches it does nothing without, paired choices
-// share a row, and a wide one has a row to itself. The settings page lists
-// them under their group, in this order, two to a row on wide screens.
+// needs. needs lists the switches it does nothing without, and the settings
+// page hides it until they're all on. Paired choices share a row, and a wide
+// one has a row to itself. The settings page lists them under their group,
+// in this order, two to a row on wide screens.
 const SWITCH_GROUPS = ['Voice input', 'Voice output'];
 const SWITCHES = [
   {
@@ -137,6 +138,14 @@ const SWITCHES = [
     label: 'Listening chime',
     description: 'Chime when Canvas listens again, so you know when to talk.',
     needs: ['autoSend', 'listenAgain'],
+  },
+  {
+    key: 'onDeviceOnly',
+    group: 'Voice output',
+    wide: true,
+    label: 'Keep voice on this device',
+    description: 'Only read aloud and recognise what you say on this device, so neither goes to Google or Microsoft.',
+    default: true,
   },
   {
     key: 'readReplies',
@@ -192,14 +201,6 @@ const SWITCHES = [
       ['1', '100%', 1],
     ],
     default: '1',
-  },
-  {
-    key: 'onDeviceOnly',
-    group: 'Voice output',
-    wide: true,
-    label: 'Keep voice on this device',
-    description: 'Only read aloud and recognise what you say on this device, so neither goes to Google or Microsoft.',
-    default: true,
   },
 ];
 const DEFAULT_SETTINGS = Object.fromEntries(
@@ -4622,7 +4623,7 @@ const regionName = (language) => {
 // "James" for "Microsoft Richard - English (Australia)"; or else the
 // browser's name, which Readium shortens, e.g. espeak's "English (America)"
 // to "English".
-function labelOf$1(voice) {
+function labelOf(voice) {
   if (!voice.quality) return nameOf(voice);
   const microsoft = nameOf(voice).match(/^Microsoft (\p{Lu}\p{Ll}+)/u)?.[1];
   return microsoft && !voice.label.includes(microsoft) ? microsoft : voice.label;
@@ -4632,7 +4633,7 @@ function labelOf$1(voice) {
 // online.
 const describe = (voice) => ({
   name: nameOf(voice),
-  label: labelOf$1(voice),
+  label: labelOf(voice),
   details: [
     QUALITY_LABELS[voice.quality] ?? 'Not rated',
     isOnline(voice) && 'Online',
@@ -4753,7 +4754,7 @@ function read(sentences, { onDone, onStopped, name } = {}) {
 function previewVoice(name) {
   const voice = chosenVoice(name);
   const known = voice && ranked.find((item) => nameOf(item) === voice.name);
-  const label = known ? labelOf$1(known) : (voice?.name ?? 'your browser');
+  const label = known ? labelOf(known) : (voice?.name ?? 'your browser');
   read([sample.replace('{name}', label)], { name });
 }
 
@@ -4786,10 +4787,8 @@ const GRID_CLASS = 'grid min-w-0 gap-4 xl:grid-cols-2';
 const ROW_CLASS = 'flex min-w-0 flex-col gap-1.5';
 const HINT_CLASS = 'font-normal text-tertiary-alt text-xs leading-5';
 // A switch's label, as Canvas's SettingsSwitch draws it: only the switch and
-// its text, with the focus ring around both, and dimmed while it's disabled.
-const SWITCH_LABEL_CLASS = `flex items-center gap-2 rounded-sm ${HAS_FOCUS_RING} w-fit`;
-const SWITCH_ENABLED_CLASS = 'cursor-pointer';
-const SWITCH_DISABLED_CLASS = 'cursor-not-allowed opacity-50';
+// its text, with the focus ring around both.
+const SWITCH_LABEL_CLASS = `flex cursor-pointer items-center gap-2 rounded-sm ${HAS_FOCUS_RING} w-fit`;
 
 function rowHint(item, id) {
   const hint = el('p', HINT_CLASS, item.description);
@@ -4820,7 +4819,7 @@ function buildChoice(item, onChange) {
   select.addEventListener('change', () => onChange({ ...settings, [item.key]: select.value }));
   const hint = rowHint(item, id);
   const label = el('label', 'flex min-w-0 w-full flex-col gap-2.5', labelText(item.label), select);
-  return { row: el('div', ROW_CLASS, label, hint), control: select, hint };
+  return { row: el('div', ROW_CLASS, label, hint) };
 }
 
 // How long a picked voice waits before reading its sample, so arrowing
@@ -4953,7 +4952,7 @@ function buildSwitch(item, onChange) {
   const id = `voice-${item.key}`;
   const hint = rowHint(item, id);
   const toggle = document.createElement('label');
-  toggle.className = `${SWITCH_LABEL_CLASS} ${SWITCH_ENABLED_CLASS}`;
+  toggle.className = SWITCH_LABEL_CLASS;
   toggle.innerHTML = `
     <input class="sr-only" type="checkbox" role="switch" id="${id}" data-testid="${id}-switch" aria-describedby="${id}-hint" />
     <span aria-hidden="true"><span></span></span>`;
@@ -4978,26 +4977,14 @@ function buildSwitch(item, onChange) {
     render();
     onChange({ ...settings, [item.key]: input.checked });
   });
-  return { row: el('div', ROW_CLASS, toggle, el('div', 'pl-12', hint)), control: input, hint };
+  return { row: el('div', ROW_CLASS, toggle, el('div', 'pl-12', hint)) };
 }
 
-// A setting greyed out, saying what to turn on, while a switch it needs is
-// off: its name and control dimmed, as Canvas dims disabled ones, but not
-// its hint.
-const labelOf = (key) => SWITCHES.find((item) => item.key === key).label;
-function showNeeds({ item, control, hint }) {
-  const missing = item.needs.filter((key) => !settings[key]);
-  control.disabled = missing.length > 0;
-  const label = control.closest('label');
-  if (control.type === 'checkbox') {
-    label.className = `${SWITCH_LABEL_CLASS} ${control.disabled ? SWITCH_DISABLED_CLASS : SWITCH_ENABLED_CLASS}`;
-  } else {
-    label.firstElementChild.classList.toggle('opacity-50', control.disabled);
-  }
-  const text = missing.length
-    ? `Turn on ${new Intl.ListFormat('en', { type: 'conjunction' }).format(missing.map(labelOf))} to use this.`
-    : item.description;
-  if (hint.textContent !== text) hint.textContent = text;
+// A setting is hidden while a switch it needs is off, keeping its value,
+// and shown again once they're all on. A hidden cell takes no place in the
+// grid, so the settings after it close up.
+function showNeeds({ item, cell }) {
+  cell.hidden = !item.needs.every((key) => settings[key]);
 }
 
 // What happens to what you say to Canvas's mic while Keep voice on this
@@ -5049,7 +5036,7 @@ function canvasWarning() {
 function settingsPage(host, onChange) {
   let list = null;
   let actions = null;
-  // The settings greyed out while a switch they need is off, and the Voice
+  // The settings hidden while a switch they need is off, and the Voice
   // list's way to scroll to the voice picked.
   let dependents = [];
   let reveal = null;
@@ -5098,18 +5085,19 @@ function settingsPage(host, onChange) {
     reveal = null;
     const build = (item) => {
       if (item.voices) return ({ reveal } = buildVoiceChoice(item, change));
-      const built = (item.options ? buildChoice : buildSwitch)(item, change);
-      if (item.needs) dependents.push({ item, ...built });
-      return built;
+      return (item.options ? buildChoice : buildSwitch)(item, change);
     };
     const sections = SWITCH_GROUPS.map((group) => {
       const rows = [];
       let pair = null;
       for (const item of SWITCHES.filter((each) => each.group === group)) {
         const { row } = build(item);
+        // A paired one is hidden on its own, in its pair's cell.
+        let cell = row;
         if (!item.paired) {
           // Each in a cell, as Canvas's are, a wide one across both.
-          rows.push(el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row));
+          cell = el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row);
+          rows.push(cell);
           pair = null;
         } else if (pair) {
           pair.append(row);
@@ -5117,6 +5105,7 @@ function settingsPage(host, onChange) {
           pair = el('div', 'grid min-w-0 gap-4 sm:grid-cols-2 xl:col-span-2', row);
           rows.push(pair);
         }
+        if (item.needs) dependents.push({ item, cell });
         if (item.key === 'onDeviceOnly' && settings.onDeviceOnly) {
           row.lastElementChild.append(recognitionNote());
         }

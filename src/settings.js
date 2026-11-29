@@ -7,9 +7,10 @@ import { requestMic, speechProblem } from './audio.js';
 // default, and one with voices a choice of the browser's voices, by name.
 // check() says why a switch can't work, e.g. after a permission was revoked;
 // enable(), which defaults to check(), may also ask the browser for what it
-// needs. needs lists the switches it does nothing without, paired choices
-// share a row, and a wide one has a row to itself. The settings page lists
-// them under their group, in this order, two to a row on wide screens.
+// needs. needs lists the switches it does nothing without, and the settings
+// page hides it until they're all on. Paired choices share a row, and a wide
+// one has a row to itself. The settings page lists them under their group,
+// in this order, two to a row on wide screens.
 export const SWITCH_GROUPS = ['Voice input', 'Voice output'];
 export const SWITCHES = [
   {
@@ -61,6 +62,14 @@ export const SWITCHES = [
     label: 'Listening chime',
     description: 'Chime when Canvas listens again, so you know when to talk.',
     needs: ['autoSend', 'listenAgain'],
+  },
+  {
+    key: 'onDeviceOnly',
+    group: 'Voice output',
+    wide: true,
+    label: 'Keep voice on this device',
+    description: 'Only read aloud and recognise what you say on this device, so neither goes to Google or Microsoft.',
+    default: true,
   },
   {
     key: 'readReplies',
@@ -116,14 +125,6 @@ export const SWITCHES = [
       ['1', '100%', 1],
     ],
     default: '1',
-  },
-  {
-    key: 'onDeviceOnly',
-    group: 'Voice output',
-    wide: true,
-    label: 'Keep voice on this device',
-    description: 'Only read aloud and recognise what you say on this device, so neither goes to Google or Microsoft.',
-    default: true,
   },
 ];
 const DEFAULT_SETTINGS = Object.fromEntries(
