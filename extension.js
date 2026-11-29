@@ -6067,8 +6067,8 @@ function voiceChat(host) {
     const close = confirmDialog({
       title: SAY.askDeleteTitle,
       description: SAY.askDeleteHint,
-      confirm: 'Delete',
-      cancel: 'Keep',
+      confirm: 'Yes',
+      cancel: 'No',
       onAnswer(yes) {
         dialog = null;
         dropAnswer();

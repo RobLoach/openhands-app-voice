@@ -948,7 +948,7 @@ test('"Delete chat" shows its question on screen as it asks, with focus on Keep'
   assert.equal(hint.textContent, 'Say "yes" to delete it or "no" to keep it, or choose below.');
   assert.deepEqual(
     [...shown.querySelectorAll('button')].map((button) => button.textContent),
-    ['Keep', 'Delete'],
+    ['No', 'Yes'],
   );
   assert.equal(page.document.activeElement, keepButton(page));
 
@@ -1045,9 +1045,9 @@ test('clicking Delete while the question is read deletes the chat without listen
   assert.equal(listening(page), false);
 });
 
-test('Keep, Esc or a click outside the question keeps the chat, stopping the mic', async (t) => {
+test('No, Esc or a click outside the question keeps the chat, stopping the mic', async (t) => {
   const ways = {
-    Keep: (page) => keepButton(page).click(),
+    No: (page) => keepButton(page).click(),
     Esc: (page) => press(page, 'Escape'),
     outside: (page) => dialog(page).firstElementChild.click(),
   };
