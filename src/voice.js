@@ -74,6 +74,10 @@ export function voiceChat(host) {
   const chatting = () => settings.autoSend || settings.readReplies;
   const on = () => chatting() || settings.handsFree;
   const at = (stage) => turn?.stage === stage;
+  // Listen again after a reply works with Send when the mic stops alone.
+  const again = () => settings.autoSend && settings.listenAgain;
+  // A turn waits for the reply to read it aloud, or to listen again after it.
+  const awaitsReply = () => settings.readReplies || again();
 
   // Ends the turn, and stops whatever's read aloud, such as its reply.
   function end() {
@@ -160,7 +164,7 @@ export function voiceChat(host) {
         runCommand(command);
       } else if (text && known && send && !send.disabled && !busy(mic)) {
         send.click();
-        if (!settings.readReplies) {
+        if (!awaitsReply()) {
           end();
           return;
         }
@@ -207,9 +211,9 @@ export function voiceChat(host) {
 
   // The reply is in once the run that answers your message has stopped:
   // the run was seen going, or the agent has added to the conversation since
-  // your message.
+  // your message. Without Read replies aloud, it only listens again.
   async function checkReply() {
-    if (!settings.readReplies) {
+    if (!awaitsReply()) {
       end();
       return;
     }
@@ -227,7 +231,8 @@ export function voiceChat(host) {
     if (turn !== current) return;
     current.failures = failed ? (current.failures ?? 0) + 1 : 0;
     if (current.failures >= FAILED_CHECKS) {
-      speak([SAY.unreachable], false);
+      if (settings.readReplies) speak([SAY.unreachable], false);
+      else end();
       return;
     }
     const status = info?.execution_status;
@@ -247,7 +252,10 @@ export function voiceChat(host) {
       timer = setTimeout(checkReply, REPLY_CHECK_MS);
       return;
     }
-    if (status === 'finished') {
+    if (!settings.readReplies) {
+      if (status === 'finished') listenAgain();
+      else end();
+    } else if (status === 'finished') {
       const result = await host.agentServer
         .request({ path: `/api/conversations/${current.id}/agent_final_response` })
         .catch(() => null);
@@ -281,13 +289,12 @@ export function voiceChat(host) {
     });
   }
 
-  // Presses the mic, with Send when the mic stops, Read replies aloud and
-  // Listen again after a reply all on, after the listening chime when it's
-  // on, so the chime isn't heard as you talking.
+  // Presses the mic, with Send when the mic stops and Listen again after a
+  // reply both on, after the listening chime when it's on, so the chime isn't
+  // heard as you talking.
   function listenAgain() {
     const { id } = turn;
     end();
-    const again = () => settings.autoSend && settings.readReplies && settings.listenAgain;
     if (!again()) return;
     const press = () => {
       const mic = findMic();

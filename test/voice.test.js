@@ -110,7 +110,7 @@ test('with Listen again after a reply off, reads the reply and stops', async (t)
 });
 
 test('with only Send when the mic stops, sends what you said and reads nothing', async (t) => {
-  const { page, host } = await voiceChat(t, { autoSend: true });
+  const { page, host } = await voiceChat(t, { autoSend: true, listenAgain: false });
   await say(page, 'Run the tests');
   assert.deepEqual(page.sent, ['Run the tests']);
 
@@ -119,6 +119,48 @@ test('with only Send when the mic stops, sends what you said and reads nothing',
   assert.equal(listening(page), false);
   assert.equal(page.wakeLocks, 0);
 });
+
+test('without Read replies aloud, listens again once the reply arrives, reading nothing', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, listenAgain: true });
+  await say(page, 'Run the tests');
+  assert.deepEqual(page.sent, ['Run the tests']);
+
+  await page.wait(2000);
+  assert.equal(listening(page), false);
+  await reply(page, host);
+  assert.deepEqual(page.utterances, []);
+  assert.deepEqual(page.tones, []);
+  assert.equal(listening(page), true);
+});
+
+test('without Read replies aloud, plays the listening chime, then listens again', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, listeningChime: true, volume: '0.5' });
+  await say(page, 'Run the tests');
+  await reply(page, host);
+
+  assert.deepEqual(page.utterances, []);
+  assert.deepEqual(page.tones, [
+    [660, 0.075],
+    [880, 0.075],
+  ]);
+  assert.equal(listening(page), false);
+  await page.wait(350);
+  assert.equal(listening(page), true);
+});
+
+for (const status of ['error', 'stuck', 'waiting_for_confirmation']) {
+  test(`without Read replies aloud, doesn't listen again when the agent is ${status}`, async (t) => {
+    const { page, host } = await voiceChat(t, { autoSend: true, listeningChime: true });
+    await say(page, 'Run the tests');
+    await reply(page, host, status);
+    await page.wait(1000);
+
+    assert.deepEqual(page.utterances, []);
+    assert.deepEqual(page.tones, []);
+    assert.equal(listening(page), false);
+    assert.equal(page.wakeLocks, 0);
+  });
+}
 
 test('with only Read replies aloud, waits for you to send, reads the reply, and stops', async (t) => {
   const { page, host } = await voiceChat(t, { readReplies: true });

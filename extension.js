@@ -127,8 +127,8 @@ const SWITCHES = [
     key: 'listenAgain',
     group: 'Voice input',
     label: 'Listen again after a reply',
-    description: "Turn the mic back on once the agent's reply has been read.",
-    needs: ['autoSend', 'readReplies'],
+    description: 'Turn the mic back on once the agent replies.',
+    needs: ['autoSend'],
     default: true,
   },
   {
@@ -136,7 +136,7 @@ const SWITCHES = [
     group: 'Voice input',
     label: 'Listening chime',
     description: 'Chime when Canvas listens again, so you know when to talk.',
-    needs: ['autoSend', 'readReplies', 'listenAgain'],
+    needs: ['autoSend', 'listenAgain'],
   },
   {
     key: 'readReplies',
@@ -5472,6 +5472,10 @@ function voiceChat(host) {
   const chatting = () => settings.autoSend || settings.readReplies;
   const on = () => chatting() || settings.handsFree;
   const at = (stage) => turn?.stage === stage;
+  // Listen again after a reply works with Send when the mic stops alone.
+  const again = () => settings.autoSend && settings.listenAgain;
+  // A turn waits for the reply to read it aloud, or to listen again after it.
+  const awaitsReply = () => settings.readReplies || again();
 
   // Ends the turn, and stops whatever's read aloud, such as its reply.
   function end() {
@@ -5558,7 +5562,7 @@ function voiceChat(host) {
         runCommand(command);
       } else if (text && known && send && !send.disabled && !busy(mic)) {
         send.click();
-        if (!settings.readReplies) {
+        if (!awaitsReply()) {
           end();
           return;
         }
@@ -5605,9 +5609,9 @@ function voiceChat(host) {
 
   // The reply is in once the run that answers your message has stopped:
   // the run was seen going, or the agent has added to the conversation since
-  // your message.
+  // your message. Without Read replies aloud, it only listens again.
   async function checkReply() {
-    if (!settings.readReplies) {
+    if (!awaitsReply()) {
       end();
       return;
     }
@@ -5625,7 +5629,8 @@ function voiceChat(host) {
     if (turn !== current) return;
     current.failures = failed ? (current.failures ?? 0) + 1 : 0;
     if (current.failures >= FAILED_CHECKS) {
-      speak([SAY.unreachable], false);
+      if (settings.readReplies) speak([SAY.unreachable], false);
+      else end();
       return;
     }
     const status = info?.execution_status;
@@ -5645,7 +5650,10 @@ function voiceChat(host) {
       timer = setTimeout(checkReply, REPLY_CHECK_MS);
       return;
     }
-    if (status === 'finished') {
+    if (!settings.readReplies) {
+      if (status === 'finished') listenAgain();
+      else end();
+    } else if (status === 'finished') {
       const result = await host.agentServer
         .request({ path: `/api/conversations/${current.id}/agent_final_response` })
         .catch(() => null);
@@ -5679,13 +5687,12 @@ function voiceChat(host) {
     });
   }
 
-  // Presses the mic, with Send when the mic stops, Read replies aloud and
-  // Listen again after a reply all on, after the listening chime when it's
-  // on, so the chime isn't heard as you talking.
+  // Presses the mic, with Send when the mic stops and Listen again after a
+  // reply both on, after the listening chime when it's on, so the chime isn't
+  // heard as you talking.
   function listenAgain() {
     const { id } = turn;
     end();
-    const again = () => settings.autoSend && settings.readReplies && settings.listenAgain;
     if (!again()) return;
     const press = () => {
       const mic = findMic();

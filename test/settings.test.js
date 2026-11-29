@@ -104,15 +104,9 @@ test('greys out a setting until the switches it needs are on', async (t) => {
   const chimeLabel = switchFor(page, 'listeningChime').closest('label');
   assert.ok(chimeLabel.classList.contains('opacity-50'));
   assert.ok(chimeLabel.classList.contains('cursor-not-allowed'));
-  assert.equal(
-    hint(page, 'listeningChime'),
-    'Turn on Send when the mic stops and Read replies aloud to use this.',
-  );
+  assert.equal(hint(page, 'listeningChime'), 'Turn on Send when the mic stops to use this.');
 
   switchFor(page, 'autoSend').click();
-  await flush();
-  assert.equal(hint(page, 'listeningChime'), 'Turn on Read replies aloud to use this.');
-  switchFor(page, 'readReplies').click();
   await flush();
   assert.equal(switchFor(page, 'listeningChime').disabled, false);
   assert.ok(switchFor(page, 'listeningChime').closest('label').classList.contains('cursor-pointer'));
@@ -129,19 +123,12 @@ test('greys out Listen again after a reply, and Listening chime with it off', as
   assert.equal(switchFor(page, 'listenAgain').checked, true);
   assert.equal(switchFor(page, 'listenAgain').disabled, true);
   assert.ok(switchFor(page, 'listenAgain').closest('label').classList.contains('opacity-50'));
-  assert.equal(
-    hint(page, 'listenAgain'),
-    'Turn on Send when the mic stops and Read replies aloud to use this.',
-  );
+  assert.equal(hint(page, 'listenAgain'), 'Turn on Send when the mic stops to use this.');
 
   switchFor(page, 'autoSend').click();
   await flush();
-  assert.equal(switchFor(page, 'listenAgain').disabled, true);
-  assert.equal(hint(page, 'listenAgain'), 'Turn on Read replies aloud to use this.');
-  switchFor(page, 'readReplies').click();
-  await flush();
   assert.equal(switchFor(page, 'listenAgain').disabled, false);
-  assert.equal(hint(page, 'listenAgain'), "Turn the mic back on once the agent's reply has been read.");
+  assert.equal(hint(page, 'listenAgain'), 'Turn the mic back on once the agent replies.');
   assert.equal(switchFor(page, 'listeningChime').disabled, false);
 
   switchFor(page, 'listenAgain').click();
@@ -157,7 +144,7 @@ test('names every switch Listening chime needs while all are off', async (t) => 
   await openSettings(page);
   assert.equal(
     hint(page, 'listeningChime'),
-    'Turn on Send when the mic stops, Read replies aloud, and Listen again after a reply to use this.',
+    'Turn on Send when the mic stops and Listen again after a reply to use this.',
   );
 });
 
