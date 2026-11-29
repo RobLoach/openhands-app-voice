@@ -3,6 +3,13 @@
 import { readJson, STORAGE_KEY, writeJson } from './storage.js';
 import { requestMic, speechProblem } from './audio.js';
 
+// Whether Speech server is picked, with an address.
+export const usingServer = () => settings.readWith === 'server' && !!settings.speechServer.trim();
+
+// Why nothing can be read aloud: there's no speech server picked, and the
+// browser can't.
+export const readingProblem = () => (usingServer() ? null : speechProblem());
+
 // A switch with options is a choice between them instead, starting at its
 // default, one with voices a choice of the browser's voices, by name, or the
 // speech server's, with server, and one with text a box to type in. shown()
@@ -53,7 +60,7 @@ export const SWITCHES = [
     group: 'Voice input',
     label: 'Send when the mic stops',
     description: "Send what you say once the mic stops, unless it's a voice command.",
-    check: speechProblem,
+    check: readingProblem,
   },
   {
     key: 'listenAgain',
@@ -106,7 +113,7 @@ export const SWITCHES = [
     group: 'Voice output',
     label: 'Read replies aloud',
     description: "Read the agent's reply after a message you spoke.",
-    check: speechProblem,
+    check: readingProblem,
   },
   {
     key: 'talkOver',
@@ -121,7 +128,7 @@ export const SWITCHES = [
     group: 'Voice output',
     label: 'Read aloud buttons',
     description: "Add a button to the agent's messages that reads them aloud.",
-    check: speechProblem,
+    check: readingProblem,
   },
   {
     key: 'readWith',

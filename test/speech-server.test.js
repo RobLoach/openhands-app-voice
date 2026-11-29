@@ -152,3 +152,183 @@ test("says the server can't be reached on the settings page", async (t) => {
     ['Automatic', "Your browser's voices, until the server answers"],
   ]);
 });
+
+const readAloud = (page) => page.document.querySelector('[data-voice-read-aloud]');
+const speechRequests = (page) => page.server.requests.filter(({ method }) => method === 'POST');
+
+test("falls back to the browser's voices when the server takes too long", async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER, serverVoice: 'bf_emma' },
+    before: (page) => {
+      page.voices = ON_DEVICE;
+      page.server.hold = true;
+    },
+  });
+  await page.setVoices(ON_DEVICE);
+  readAloud(page).click();
+  await flush();
+  assert.deepEqual(page.utterances, []);
+
+  await page.wait(12000);
+  assert.equal(speechRequests(page)[0].signal.aborted, true);
+  assert.deepEqual(page.played, []);
+  assert.deepEqual(page.utterances, ['All tests pass.']);
+  await page.finishSpeaking();
+  assert.equal(readAloud(page).getAttribute('aria-pressed'), 'false');
+});
+
+test('stopping while a sentence is fetched aborts it, and nothing plays after', async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER, serverVoice: 'bf_emma' },
+    before: (page) => {
+      page.voices = ON_DEVICE;
+      page.server.hold = true;
+    },
+  });
+  readAloud(page).click();
+  await flush();
+  readAloud(page).click();
+  await flush();
+  assert.equal(speechRequests(page)[0].signal.aborted, true);
+
+  page.server.release();
+  await page.wait(12000);
+  assert.deepEqual(page.played, []);
+  assert.deepEqual(page.utterances, []);
+  assert.equal(readAloud(page).getAttribute('aria-pressed'), 'false');
+});
+
+test("falls back to the browser's voices when the browser won't let the server's audio play", async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER },
+    before: (page) => {
+      page.voices = ON_DEVICE;
+      page.audioBlocked = true;
+    },
+  });
+  await page.setVoices(ON_DEVICE);
+  readAloud(page).click();
+  await flush();
+
+  assert.deepEqual(page.played, []);
+  assert.deepEqual(page.utterances, ['All tests pass.']);
+});
+
+test("asks for the server's voices again after failing to, for Automatic", async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER },
+    before: (page) => {
+      page.server.down = true;
+    },
+  });
+  page.server.down = false;
+  readAloud(page).click();
+  await flush();
+
+  assert.equal(page.played[0].voice, 'af_heart');
+});
+
+test("reads in the server's default voice, with no warning, when it doesn't list voices", async (t) => {
+  const page = await settingsPage(t, SERVER, (page) => {
+    const fetch = page.window.fetch;
+    page.window.fetch = async (url, init) =>
+      url.endsWith('/voices') ? { ok: false, status: 404 } : fetch(url, init);
+  });
+
+  assert.equal(testid(page, 'voice-speechServer-status').hidden, true);
+  assert.deepEqual(choices(page, 'serverVoice'), [
+    ['Automatic', "The server's default voice, as it lists none"],
+  ]);
+  testid(page, 'voice-preview').click();
+  await flush();
+  assert.equal(page.played[0].voice, 'alloy');
+});
+
+test("doesn't save an address that isn't a web one, and says why", async (t) => {
+  const page = await settingsPage(t, SERVER);
+  const address = testid(page, 'voice-speechServer');
+  address.value = 'localhost:8880';
+  address.dispatchEvent(new page.window.Event('change'));
+  await flush();
+
+  const stored = JSON.parse(page.window.localStorage.getItem('openhands-voice:settings'));
+  assert.equal(stored.speechServer, 'http://tts.test:8880/v1');
+  const status = testid(page, 'voice-speechServer-status');
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, 'Enter the address with http:// or https://, e.g. http://localhost:8880/v1.');
+});
+
+test("never sends a saved address without http:// or https:// anything, so the key can't go to Canvas", async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, readWith: 'server', speechServer: 'tts.test:8880' },
+    before: (page) => {
+      page.voices = ON_DEVICE;
+      page.window.sessionStorage.setItem('openhands-voice:speech-server-key', 'secret');
+    },
+  });
+  await page.setVoices(ON_DEVICE);
+  readAloud(page).click();
+  await flush();
+
+  assert.deepEqual(page.server.requests, []);
+  assert.deepEqual(page.utterances, ['All tests pass.']);
+});
+
+test('keeps what you are typing in a server field when the page redraws', async (t) => {
+  const page = await settingsPage(t, SERVER);
+  const address = testid(page, 'voice-speechServer');
+  address.focus();
+  address.value = 'http://other.test:88';
+  address.setSelectionRange(4, 4);
+  await page.changeSettings({ ...SERVER, volume: '0.5' });
+
+  const redrawn = testid(page, 'voice-speechServer');
+  assert.notEqual(redrawn, address);
+  assert.equal(page.document.activeElement, redrawn);
+  assert.equal(redrawn.value, 'http://other.test:88');
+  assert.equal(redrawn.selectionStart, 4);
+});
+
+test('Reset settings forgets the API key', async (t) => {
+  const page = await settingsPage(t, SERVER, (page) => {
+    page.window.sessionStorage.setItem('openhands-voice:speech-server-key', 'secret');
+  });
+  testid(page, 'voice-reset-settings').click();
+  await flush();
+
+  assert.equal(page.window.sessionStorage.getItem('openhands-voice:speech-server-key'), null);
+});
+
+test("reads with the server in browsers that can't read aloud, and stops quietly when it fails", async (t) => {
+  const page = await settingsPage(t, SERVER, (page) => {
+    delete page.window.speechSynthesis;
+  });
+  const button = page.document.querySelector('[data-testid="voice-readAloud-switch"]');
+  button.click();
+  await flush();
+  assert.equal(button.checked, true);
+
+  page.document.body.insertAdjacentHTML('beforeend', MESSAGE);
+  await flush();
+  readAloud(page).click();
+  await flush();
+  assert.equal(page.played.length, 1);
+  await page.finishPlaying();
+  assert.equal(readAloud(page).getAttribute('aria-pressed'), 'false');
+
+  page.server.status = 500;
+  readAloud(page).click();
+  await flush();
+  assert.equal(page.played.length, 1);
+  assert.equal(readAloud(page).getAttribute('aria-pressed'), 'false');
+});

@@ -2,7 +2,12 @@
 // as Kokoro-FastAPI: its voices from GET /v1/audio/voices, and each sentence
 // from POST /v1/audio/speech, played in turn through an AudioContext.
 
-import { settings } from './settings.js';
+import { settings, usingServer } from './settings.js';
+
+// How long the server may take over a sentence, or its voices, before it's
+// taken as failed, and how long the browser may take to let audio play.
+export const REQUEST_TIMEOUT_MS = 12000;
+const RESUME_TIMEOUT_MS = 1000;
 
 // The server's API key, kept for this tab only, out of localStorage, as
 // Canvas keeps its Voice input key.
@@ -23,25 +28,56 @@ export function setServerKey(key) {
   }
 }
 
-// Whether Speech server is picked, with an address.
-export const usingServer = () => settings.readWith === 'server' && !!settings.speechServer.trim();
+export { usingServer };
+
+// Whether an address is a web one, as a key's only sent to those: one
+// without http:// or https:// would be asked of Canvas's own page instead.
+export function isWebAddress(address) {
+  try {
+    return ['http:', 'https:'].includes(new URL(address).protocol);
+  } catch {
+    return false;
+  }
+}
 
 // The server's address for a path, e.g. http://localhost:8880 or
 // http://localhost:8880/v1 for /v1/audio/speech.
 const endpoint = (path) =>
   `${settings.speechServer.trim().replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/audio/${path}`;
 
-async function request(path, init = {}) {
+// Asks the server, then reads its answer with parse, giving up once it takes
+// too long or signal aborts. An error says the status the server answered.
+async function request(path, { parse, signal, ...init }) {
+  const address = settings.speechServer.trim();
+  if (!isWebAddress(address)) throw new Error(`${address} isn't an http:// or https:// address`);
   const key = serverKey();
   const headers = { ...init.headers, ...(key ? { Authorization: `Bearer ${key}` } : {}) };
-  let response;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
+  signal?.addEventListener('abort', abort);
   try {
-    response = await window.fetch(endpoint(path), { ...init, headers });
-  } catch {
-    throw new Error(`Couldn't reach ${settings.speechServer.trim()}`);
+    let response;
+    try {
+      response = await window.fetch(endpoint(path), { ...init, headers, signal: controller.signal });
+    } catch {
+      throw new Error(`Couldn't reach ${address}`);
+    }
+    if (!response.ok) {
+      throw Object.assign(new Error(`The speech server answered ${response.status}`), {
+        status: response.status,
+      });
+    }
+    return await parse(response);
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) {
+      throw new Error(`${address} took too long to answer`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
-  if (!response.ok) throw new Error(`The speech server answered ${response.status}`);
-  return response;
 }
 
 // The server's voices, by name, for the address they're from, and why it
@@ -78,13 +114,14 @@ const voiceNames = (body) =>
     .filter((name) => typeof name === 'string' && name);
 
 // Asks the server for its voices, once per address, or again with force,
-// e.g. as the settings page opens.
+// e.g. as the settings page opens. A failure isn't kept, so it's asked again
+// next time; one without the list, which answers 404, has none. Only one
+// that can't be reached means the browser's voices read instead.
 export function loadServerVoices({ force = false } = {}) {
   if (!usingServer()) return Promise.resolve();
   const address = settings.speechServer;
   if (!force && (voicesFor === address || loading?.address === address)) return loading?.promise ?? Promise.resolve();
-  const promise = request('voices')
-    .then((response) => response.json())
+  const promise = request('voices', { parse: (response) => response.json() })
     .then(
       (body) => {
         voices = voiceNames(body);
@@ -93,8 +130,12 @@ export function loadServerVoices({ force = false } = {}) {
       },
       (error) => {
         voices = [];
-        voicesFor = address;
-        failed(error);
+        if (error.status === 404) {
+          voicesFor = address;
+          setProblem(null);
+        } else if (!error.status) {
+          failed(error);
+        }
       },
     )
     .finally(() => {
@@ -135,6 +176,11 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
     onFailed(sentences);
     return () => {};
   }
+  // Aborts what's still being fetched once it's stopped.
+  const controller = new AbortController();
+  // Automatic reads with the server's first voice, so its list is asked for
+  // again if it failed.
+  const listed = name || settings.serverVoice ? Promise.resolve() : loadServerVoices();
   const fetched = new Map();
   const fetchSentence = (index) => {
     if (!fetched.has(index)) {
@@ -151,9 +197,9 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
-        })
-          .then((response) => response.arrayBuffer())
-          .then((data) => audio.decodeAudioData(data)),
+          signal: controller.signal,
+          parse: (response) => response.arrayBuffer(),
+        }).then((data) => audio.decodeAudioData(data)),
       );
       // Unplayed ones don't fail on their own.
       fetched.get(index).catch(() => {});
@@ -168,6 +214,14 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
     let buffer;
     try {
       buffer = await fetchSentence(index);
+      // A context the browser won't let play would never end a sentence.
+      if (!stopped && audio.state !== 'running') {
+        await Promise.race([
+          Promise.resolve(audio.resume?.()).catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, RESUME_TIMEOUT_MS)),
+        ]);
+        if (audio.state !== 'running') throw new Error("Your browser didn't let the speech server play");
+      }
     } catch (error) {
       if (stopped) return;
       failed(error);
@@ -187,9 +241,12 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
     };
     source.start();
   };
-  play(0);
+  listed.then(() => {
+    if (!stopped) play(0);
+  });
   return () => {
     stopped = true;
+    controller.abort();
     try {
       source?.stop();
     } catch {
