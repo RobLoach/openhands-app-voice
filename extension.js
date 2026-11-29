@@ -142,89 +142,28 @@ const SWITCHES = [
     needs: ['autoSend', 'listenAgain'],
   },
   // The spoken commands, each of which is sent as a message while it's off,
-  // and Confirm actions, which answers the agent asking you to confirm one.
-  // Delete chat is off at first, as it deletes, while Archive chat can be
-  // undone.
-  {
-    key: 'commandStop',
+  // and Confirm actions, which answers the agent asking you to confirm one,
+  // as [key, label, description, whether it's on at first]. Delete chat is
+  // off at first, as it deletes, while Archive chat can be undone.
+  ...[
+    ['commandStop', 'Stop', 'Say "stop" to stop the agent.', true],
+    ['commandCancel', 'Never mind', 'Say "never mind" to drop what you said.', true],
+    ['commandRepeat', 'Repeat', 'Say "repeat" to hear the last reply again.', true],
+    ['commandNewChat', 'New chat', 'Say "new chat" to start a new conversation.', true],
+    ['commandNextChat', 'Next chat', 'Say "next chat" to open the next conversation.', true],
+    ['commandPreviousChat', 'Previous chat', 'Say "previous chat" to open the previous conversation.', true],
+    ['commandConfirm', 'Confirm actions', 'Say "yes" or "no" when the agent asks to confirm.', true],
+    ['commandArchiveChat', 'Archive chat', 'Say "archive chat" to archive this conversation.', true],
+    ['commandDeleteChat', 'Delete chat', 'Say "delete chat" to delete this conversation.', false],
+  ].map(([key, label, description, on]) => ({
+    key,
     group: 'Voice input',
     subgroup: 'Voice commands',
-    label: 'Stop',
-    description: 'Say "stop" to stop the agent.',
+    label,
+    description,
     needs: ['autoSend'],
-    default: true,
-  },
-  {
-    key: 'commandCancel',
-    group: 'Voice input',
-    subgroup: 'Voice commands',
-    label: 'Never mind',
-    description: 'Say "never mind" to drop what you said.',
-    needs: ['autoSend'],
-    default: true,
-  },
-  {
-    key: 'commandRepeat',
-    group: 'Voice input',
-    subgroup: 'Voice commands',
-    label: 'Repeat',
-    description: 'Say "repeat" to hear the last reply again.',
-    needs: ['autoSend'],
-    default: true,
-  },
-  {
-    key: 'commandNewChat',
-    group: 'Voice input',
-    subgroup: 'Voice commands',
-    label: 'New chat',
-    description: 'Say "new chat" to start a new conversation.',
-    needs: ['autoSend'],
-    default: true,
-  },
-  {
-    key: 'commandNextChat',
-    group: 'Voice input',
-    subgroup: 'Voice commands',
-    label: 'Next chat',
-    description: 'Say "next chat" to open the next conversation.',
-    needs: ['autoSend'],
-    default: true,
-  },
-  {
-    key: 'commandPreviousChat',
-    group: 'Voice input',
-    subgroup: 'Voice commands',
-    label: 'Previous chat',
-    description: 'Say "previous chat" to open the previous conversation.',
-    needs: ['autoSend'],
-    default: true,
-  },
-  {
-    key: 'commandConfirm',
-    group: 'Voice input',
-    subgroup: 'Voice commands',
-    label: 'Confirm actions',
-    description: 'Say "yes" or "no" when the agent asks to confirm.',
-    needs: ['autoSend'],
-    default: true,
-  },
-  {
-    key: 'commandArchiveChat',
-    group: 'Voice input',
-    subgroup: 'Voice commands',
-    label: 'Archive chat',
-    description: 'Say "archive chat" to archive this conversation.',
-    needs: ['autoSend'],
-    default: true,
-  },
-  {
-    key: 'commandDeleteChat',
-    group: 'Voice input',
-    subgroup: 'Voice commands',
-    label: 'Delete chat',
-    description: 'Say "delete chat" to delete this conversation.',
-    needs: ['autoSend'],
-  },
+    default: on,
+  })),
   {
     key: 'onDeviceOnly',
     group: 'Voice output',
@@ -3038,17 +2977,8 @@ const COMMANDS = {
   'delete this conversation': 'deleteChat',
 };
 
-// Each command's switch under Voice commands.
-const SWITCH_FOR = {
-  stop: 'commandStop',
-  cancel: 'commandCancel',
-  repeat: 'commandRepeat',
-  newChat: 'commandNewChat',
-  nextChat: 'commandNextChat',
-  previousChat: 'commandPreviousChat',
-  archiveChat: 'commandArchiveChat',
-  deleteChat: 'commandDeleteChat',
-};
+// Each command's switch under Voice commands, e.g. newChat's commandNewChat.
+const switchFor = (command) => `command${command[0].toUpperCase()}${command.slice(1)}`;
 
 // What you can say to a question, by the question: Delete chat's "Delete
 // this chat?", where anything but yes keeps it, and the agent asking you to
@@ -3074,7 +3004,7 @@ const heard = (text) =>
 // message.
 function commandFor(text) {
   const command = COMMANDS[heard(text)];
-  return command && settings[SWITCH_FOR[command]] ? command : null;
+  return command && settings[switchFor(command)] ? command : null;
 }
 
 // Your answer to the question, 'yes' or 'no', or null when it's neither.

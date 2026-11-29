@@ -36,17 +36,8 @@ const COMMANDS = {
   'delete this conversation': 'deleteChat',
 };
 
-// Each command's switch under Voice commands.
-const SWITCH_FOR = {
-  stop: 'commandStop',
-  cancel: 'commandCancel',
-  repeat: 'commandRepeat',
-  newChat: 'commandNewChat',
-  nextChat: 'commandNextChat',
-  previousChat: 'commandPreviousChat',
-  archiveChat: 'commandArchiveChat',
-  deleteChat: 'commandDeleteChat',
-};
+// Each command's switch under Voice commands, e.g. newChat's commandNewChat.
+const switchFor = (command) => `command${command[0].toUpperCase()}${command.slice(1)}`;
 
 // What you can say to a question, by the question: Delete chat's "Delete
 // this chat?", where anything but yes keeps it, and the agent asking you to
@@ -72,7 +63,7 @@ const heard = (text) =>
 // message.
 export function commandFor(text) {
   const command = COMMANDS[heard(text)];
-  return command && settings[SWITCH_FOR[command]] ? command : null;
+  return command && settings[switchFor(command)] ? command : null;
 }
 
 // Your answer to the question, 'yes' or 'no', or null when it's neither.
