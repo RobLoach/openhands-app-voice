@@ -182,6 +182,24 @@ const SWITCHES = [
     default: true,
   },
   {
+    key: 'commandNextChat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Next chat',
+    description: 'Say "next chat" to open the next conversation.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandPreviousChat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Previous chat',
+    description: 'Say "previous chat" to open the previous conversation.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
     key: 'commandConfirm',
     group: 'Voice input',
     subgroup: 'Voice commands',
@@ -389,12 +407,29 @@ const STOP = '[data-testid="stop-button"]';
 const AGENT_MESSAGE = 'article[data-testid="agent-message"]';
 // A message's actions, such as its copy button, within its article.
 const MESSAGE_ACTIONS = ':scope > div.absolute';
+// The sidebar's conversation cards, each inside its link, and their titles.
+const CONVERSATION_CARD = '[data-testid="conversation-card"]';
+const CARD_TITLE = '[data-testid="conversation-card-title"]';
 // Canvas's open dialogs.
 const CANVAS_DIALOG = '[aria-modal="true"]';
 // Apps in Customize's menu, in its desktop sidebar and its compact menu, and
 // the pages that have that menu.
 const CUSTOMIZE_APPS = '[data-testid="sidebar-extensions-/apps"]';
 const CUSTOMIZE_PAGE = /\/(?:customize|mcp|skills|plugins|apps)\/?$/;
+
+// The sidebar's conversations, in order, as Extras' Alt+↑ and Alt+↓ find
+// them: each card's link, whose query carries Canvas's backend, as in
+// ?backend=…, the conversation's key and its title.
+function sidebarConversations() {
+  return [...document.querySelectorAll(CONVERSATION_CARD)].flatMap((card) => {
+    const href = card.closest('a[href]')?.getAttribute('href');
+    const url = href ? new URL(href, location.href) : null;
+    const id = url?.pathname.match(CONVERSATION_PATH)?.[1];
+    if (!id) return [];
+    const title = card.querySelector(CARD_TITLE)?.textContent.trim() ?? '';
+    return [{ url, key: conversationKey(id), title }];
+  });
+}
 
 // Canvas's Voice input settings, which send what you say to your own server
 // instead of the browser's speech recognition when they have a URL.
@@ -5308,6 +5343,14 @@ const COMMANDS = {
   'new conversation': 'newChat',
   'start a new chat': 'newChat',
   'start a new conversation': 'newChat',
+  'next chat': 'nextChat',
+  'next conversation': 'nextChat',
+  'go to the next chat': 'nextChat',
+  'go to the next conversation': 'nextChat',
+  'previous chat': 'previousChat',
+  'previous conversation': 'previousChat',
+  'go to the previous chat': 'previousChat',
+  'go to the previous conversation': 'previousChat',
   'archive chat': 'archiveChat',
   'archive this chat': 'archiveChat',
   'archive conversation': 'archiveChat',
@@ -5324,6 +5367,8 @@ const SWITCH_FOR = {
   cancel: 'commandCancel',
   repeat: 'commandRepeat',
   newChat: 'commandNewChat',
+  nextChat: 'commandNextChat',
+  previousChat: 'commandPreviousChat',
   archiveChat: 'commandArchiveChat',
   deleteChat: 'commandDeleteChat',
 };
@@ -5558,8 +5603,8 @@ const SEND_TIMEOUT_MS = 3000;
 const TRANSCRIBE_TIMEOUT_MS = 30000;
 // How long to wait for you to send what you said yourself.
 const DICTATED_TIMEOUT_MS = 300000;
-// How long to wait for a new chat's mic, as Canvas opens its page.
-const NEW_CHAT_TIMEOUT_MS = 5000;
+// How long to wait for the mic of a chat you opened, as Canvas opens its page.
+const OPEN_TIMEOUT_MS = 5000;
 // How many checks for the reply can fail in a row before giving up on it.
 const FAILED_CHECKS = 5;
 
@@ -5582,7 +5627,17 @@ const SAY = {
   archived: 'Archived.',
   notArchived: "Couldn't archive this chat.",
   nothingToArchive: "There's no chat to archive.",
+  noNextChat: "There's no next chat.",
+  noPreviousChat: "There's no previous chat.",
 };
+
+// A conversation's title as it's read: without its emoji, or a full stop of
+// its own.
+const spokenTitle = (title) =>
+  title
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/[.!?\s]+$/, '')
+    .trim();
 
 const findMic = () => document.querySelector(MIC);
 const pressed = (mic) => mic?.getAttribute('aria-pressed') === 'true';
@@ -5766,7 +5821,8 @@ function voiceChat(host) {
 
   // "Stop" presses Canvas's Stop, for a run you talked over; "repeat" reads
   // the last reply again; "new chat" opens one and listens there, even
-  // without Listen again after a reply; "archive chat" archives it without
+  // without Listen again after a reply, as "next chat" and "previous chat"
+  // do in the conversation they open; "archive chat" archives it without
   // asking, as it can be undone; "delete chat" asks whether to, then listens
   // for the answer, even without Listen again after a reply.
   async function runCommand(command) {
@@ -5781,7 +5837,11 @@ function voiceChat(host) {
       const stale = findMic();
       host.navigate('/conversations');
       current.id = null;
-      speak(['New chat.'], () => listenAgain({ newChat: true, stale }));
+      speak(['New chat.'], () => listenAgain({ opened: null, stale }));
+    } else if (command === 'nextChat') {
+      openNeighbour(1);
+    } else if (command === 'previousChat') {
+      openNeighbour(-1);
     } else if (command === 'repeat' && current.id) {
       const result = await host.agentServer
         .request({ path: `/api/conversations/${current.id}/agent_final_response` })
@@ -5797,6 +5857,32 @@ function voiceChat(host) {
     } else {
       end();
     }
+  }
+
+  // Opens the conversation after the open one in the sidebar, or before it,
+  // as Extras' Alt+↓ and Alt+↑ do, by the card's link, without wrapping
+  // round. On a new chat, the next is the sidebar's first and there's no
+  // previous. It says the conversation's title, then listens there.
+  function openNeighbour(step) {
+    const current = turn;
+    const conversations = sidebarConversations();
+    const index = conversations.findIndex(({ key }) => key === current.id);
+    const target = index === -1 && step < 0 ? null : conversations[index + step];
+    if (!target) {
+      speak([step > 0 ? SAY.noNextChat : SAY.noPreviousChat]);
+      return;
+    }
+    // Canvas draws a conversation's page afresh after the new chat's, but
+    // keeps its mic from one conversation to the next.
+    const stale = current.id ? null : findMic();
+    const basePath = new URL(canvasBase()).pathname;
+    host.navigate(`/${(target.url.pathname + target.url.search).slice(basePath.length)}`);
+    current.id = null;
+    const name = step > 0 ? 'Next chat' : 'Previous chat';
+    const title = spokenTitle(target.title);
+    speak([title ? `${name}: ${title}.` : `${name}.`], () =>
+      listenAgain({ opened: target.key, stale }),
+    );
   }
 
   // Your answer to the question, 'yes', 'no' or null for neither: anything
@@ -5974,14 +6060,17 @@ function voiceChat(host) {
 
   // Presses the mic, if you're still looking at the conversation, with Send
   // when the mic stops and Listen again after a reply both on, or for the
-  // answer to a question, or on the new chat you asked for, after the
-  // listening chime when it's on, so the chime isn't heard as you talking.
-  // A new chat's page may still be opening, so it waits for that page's mic,
-  // rather than pressing the last page's.
-  function listenAgain({ question = null, newChat = false, stale = null } = {}) {
-    const { id, baseline, sawActive, prompt } = turn;
+  // answer to a question, or on the chat you asked to open, by its key, or
+  // null for a new chat, after the listening chime when it's on, so the
+  // chime isn't heard as you talking. That chat's page may still be opening,
+  // so it waits for it, and for its mic rather than the stale one of the
+  // last page.
+  function listenAgain({ question = null, opened, stale = null } = {}) {
+    const { baseline, sawActive, prompt } = turn;
+    const opening = opened !== undefined;
+    const id = opening ? opened : turn.id;
     end();
-    const allowed = () => (question || newChat ? chatting() : again());
+    const allowed = () => (question || opening ? chatting() : again());
     if (!allowed()) return;
     let started;
     const press = () => {
@@ -5990,7 +6079,7 @@ function voiceChat(host) {
       const mic = findMic();
       const ready = openConversationId() === id && mic && mic !== stale && !mic.disabled && !busy(mic);
       if (!ready) {
-        if (newChat && Date.now() - started < NEW_CHAT_TIMEOUT_MS) {
+        if (opening && Date.now() - started < OPEN_TIMEOUT_MS) {
           timer = setTimeout(press, SEND_CHECK_MS);
         }
         return;

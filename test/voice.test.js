@@ -718,6 +718,112 @@ test('"New chat" stops waiting for a new chat\'s mic that never comes', async (t
   assert.equal(listening(page), false);
 });
 
+// The sidebar's conversations, each a card inside its link, in this order.
+const C = 'cccccccccccccccccccccccccccccccc';
+const TITLES = { [C]: '🔧 Fix the login bug', [A]: 'Plan the release', [B]: '📝 Write the docs.' };
+function sidebar(page, ids = [C, A, B]) {
+  const nav = page.document.createElement('nav');
+  nav.innerHTML = ids
+    .map(
+      (id) => `<a href="/conversations/${id}?backend=test"><div data-testid="conversation-card">` +
+        `<span data-testid="conversation-card-title">${TITLES[id]}</span></div></a>`,
+    )
+    .join('');
+  page.document.body.prepend(nav);
+}
+
+// Canvas opening another conversation: its address changes, and it keeps
+// its mic.
+function opensChats(page, host) {
+  host.navigate = (path) => {
+    host.navigations.push(path);
+    page.navigate(path);
+  };
+}
+
+const ONE_AT_A_TIME = { autoSend: true, readReplies: true, listenAgain: false };
+
+test('"Next chat" opens the next conversation in the sidebar, says its title, then listens there', async (t) => {
+  const { page, host } = await voiceChat(t, ONE_AT_A_TIME);
+  sidebar(page);
+  opensChats(page, host);
+  await say(page, 'Next chat');
+
+  assert.deepEqual(host.navigations, [`/conversations/${B}?backend=test`]);
+  assert.deepEqual(page.utterances, ['Next chat: Write the docs.']);
+  assert.deepEqual(page.sent, []);
+  assert.equal(listening(page), false);
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+});
+
+test('"Previous chat" opens the previous conversation in the sidebar, says its title, then listens there', async (t) => {
+  const { page, host } = await voiceChat(t, ONE_AT_A_TIME);
+  sidebar(page);
+  opensChats(page, host);
+  await say(page, 'Previous conversation');
+
+  assert.deepEqual(host.navigations, [`/conversations/${C}?backend=test`]);
+  assert.deepEqual(page.utterances, ['Previous chat: Fix the login bug.']);
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+});
+
+test('"Next chat" and "Previous chat" say there isn\'t one at the ends of the sidebar', async (t) => {
+  const { page, host } = await voiceChat(t, ONE_AT_A_TIME);
+  sidebar(page, [A, B, C]);
+  opensChats(page, host);
+  await say(page, 'Previous chat');
+  assert.deepEqual(page.utterances, ["There's no previous chat."]);
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+
+  page.document.querySelector('nav').remove();
+  sidebar(page, [C, B, A]);
+  await say(page, 'Next chat');
+  assert.deepEqual(page.utterances, ["There's no previous chat.", "There's no next chat."]);
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+  assert.deepEqual(host.navigations, []);
+  assert.deepEqual(page.sent, []);
+});
+
+test('"Next chat" on the new chat page opens the sidebar\'s first, and listens on its page', async (t) => {
+  const { page, host } = await voiceChat(t, ONE_AT_A_TIME);
+  page.navigate('/conversations');
+  await flush();
+  sidebar(page);
+  await say(page, 'Previous chat');
+  assert.deepEqual(page.utterances, ["There's no previous chat."]);
+  await page.finishSpeaking();
+
+  opensNewChats(page, host);
+  const old = mic(page);
+  await say(page, 'Next chat');
+  assert.deepEqual(host.navigations, [`/conversations/${C}?backend=test`]);
+  assert.deepEqual(page.utterances, ["There's no previous chat.", 'Next chat: Fix the login bug.']);
+
+  // It waits for the conversation's page and its mic, rather than pressing
+  // the new chat's.
+  await page.finishSpeaking();
+  assert.equal(old.getAttribute('aria-pressed'), 'false');
+  await elapse(page, 700);
+  assert.notEqual(mic(page), old);
+  assert.equal(listening(page), true);
+});
+
+test('"Next chat" and "Previous chat" are sent as messages while they\'re off', async (t) => {
+  const { page, host } = await voiceChat(t, {
+    ...ONE_AT_A_TIME,
+    commandNextChat: false,
+    commandPreviousChat: false,
+  });
+  sidebar(page);
+  await say(page, 'Next chat');
+  assert.deepEqual(page.sent, ['Next chat']);
+  assert.deepEqual(host.navigations, []);
+});
+
 test('a command that\'s off is sent as a message', async (t) => {
   const { page } = await voiceChat(t, { autoSend: true, readReplies: true, commandStop: false });
   let stopped = 0;

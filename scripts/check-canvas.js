@@ -11,7 +11,9 @@ import { chromium } from 'playwright-core';
 import {
   AGENT_MESSAGE,
   CANVAS_DIALOG,
+  CARD_TITLE,
   COMPOSER,
+  CONVERSATION_CARD,
   CONVERSATION_PATH,
   CUSTOMIZE_APPS,
   MESSAGE_ACTIONS,
@@ -30,7 +32,8 @@ const CHAT = ['home', 'conversation'];
 // Each selector, the pages it's looked for on, and whether Canvas always has
 // it there. A selector only seen in some states, e.g. the stop button while
 // the agent runs, is "not seen" when missing rather than a failure. A within
-// entry counts matches inside each of those elements, for :scope selectors.
+// entry counts matches inside each of those elements, for :scope selectors,
+// and a cardLink entry the cards whose link is to a conversation.
 const SELECTORS = [
   { name: 'Message box', selector: COMPOSER, pages: CHAT, always: true },
   { name: 'Mic', selector: MIC, pages: CHAT, always: true },
@@ -38,6 +41,9 @@ const SELECTORS = [
   { name: 'Stop button', selector: STOP, pages: ['conversation'], always: false },
   { name: 'Agent messages', selector: AGENT_MESSAGE, pages: ['conversation'], always: false },
   { name: 'Message actions', selector: MESSAGE_ACTIONS, within: AGENT_MESSAGE, pages: ['conversation'], always: false },
+  { name: 'Conversation cards', selector: CONVERSATION_CARD, pages: ['conversation'], always: true },
+  { name: 'Conversation card links', selector: CONVERSATION_CARD, cardLink: true, pages: ['conversation'], always: true },
+  { name: 'Conversation card titles', selector: CARD_TITLE, pages: ['conversation'], always: true },
   { name: 'Dialogs', selector: CANVAS_DIALOG, pages: CHAT, always: false },
   { name: 'App settings sidebar link', selector: appSidebarLink(APP_NAME), pages: ['home'], always: false },
   { name: 'Customize Apps link', selector: CUSTOMIZE_APPS, pages: ['apps'], always: true },
@@ -104,13 +110,25 @@ try {
   // adds with OWN_ATTR.
   const count = (entry) =>
     page.evaluate(
-      ({ selector, within, own }) => {
+      ({ selector, within, cardLink, own, path }) => {
         const scopes = within ? [...document.querySelectorAll(within)] : [document];
+        const pattern = new RegExp(path, 'i');
         return scopes
           .flatMap((scope) => [...scope.querySelectorAll(selector)])
-          .filter((element) => !element.closest(`[${own}]`)).length;
+          .filter((element) => !element.closest(`[${own}]`))
+          .filter((card) => {
+            if (!cardLink) return true;
+            const href = card.closest('a[href]')?.getAttribute('href');
+            return href && pattern.test(new URL(href, location.href).pathname);
+          }).length;
       },
-      { selector: entry.selector, within: entry.within, own: OWN_ATTR },
+      {
+        selector: entry.selector,
+        within: entry.within,
+        cardLink: !!entry.cardLink,
+        own: OWN_ATTR,
+        path: CONVERSATION_PATH.source,
+      },
     );
 
   const results = [];

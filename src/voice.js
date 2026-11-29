@@ -5,7 +5,16 @@
 // mic once you stop talking.
 
 import { CHIME_MS, closeChimes, playChime, speechProblem } from './audio.js';
-import { COMPOSER, conversationKey, MIC, openConversationId, SEND, STOP } from './canvas.js';
+import {
+  canvasBase,
+  COMPOSER,
+  conversationKey,
+  MIC,
+  openConversationId,
+  SEND,
+  sidebarConversations,
+  STOP,
+} from './canvas.js';
 import { answerFor, commandFor } from './commands.js';
 import { silenceDetector } from './hands-free.js';
 import { spokenSentences } from './sentences.js';
@@ -23,8 +32,8 @@ const SEND_TIMEOUT_MS = 3000;
 const TRANSCRIBE_TIMEOUT_MS = 30000;
 // How long to wait for you to send what you said yourself.
 const DICTATED_TIMEOUT_MS = 300000;
-// How long to wait for a new chat's mic, as Canvas opens its page.
-const NEW_CHAT_TIMEOUT_MS = 5000;
+// How long to wait for the mic of a chat you opened, as Canvas opens its page.
+const OPEN_TIMEOUT_MS = 5000;
 // How many checks for the reply can fail in a row before giving up on it.
 const FAILED_CHECKS = 5;
 
@@ -47,7 +56,17 @@ const SAY = {
   archived: 'Archived.',
   notArchived: "Couldn't archive this chat.",
   nothingToArchive: "There's no chat to archive.",
+  noNextChat: "There's no next chat.",
+  noPreviousChat: "There's no previous chat.",
 };
+
+// A conversation's title as it's read: without its emoji, or a full stop of
+// its own.
+const spokenTitle = (title) =>
+  title
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/[.!?\s]+$/, '')
+    .trim();
 
 const findMic = () => document.querySelector(MIC);
 const pressed = (mic) => mic?.getAttribute('aria-pressed') === 'true';
@@ -231,7 +250,8 @@ export function voiceChat(host) {
 
   // "Stop" presses Canvas's Stop, for a run you talked over; "repeat" reads
   // the last reply again; "new chat" opens one and listens there, even
-  // without Listen again after a reply; "archive chat" archives it without
+  // without Listen again after a reply, as "next chat" and "previous chat"
+  // do in the conversation they open; "archive chat" archives it without
   // asking, as it can be undone; "delete chat" asks whether to, then listens
   // for the answer, even without Listen again after a reply.
   async function runCommand(command) {
@@ -246,7 +266,11 @@ export function voiceChat(host) {
       const stale = findMic();
       host.navigate('/conversations');
       current.id = null;
-      speak(['New chat.'], () => listenAgain({ newChat: true, stale }));
+      speak(['New chat.'], () => listenAgain({ opened: null, stale }));
+    } else if (command === 'nextChat') {
+      openNeighbour(1);
+    } else if (command === 'previousChat') {
+      openNeighbour(-1);
     } else if (command === 'repeat' && current.id) {
       const result = await host.agentServer
         .request({ path: `/api/conversations/${current.id}/agent_final_response` })
@@ -262,6 +286,32 @@ export function voiceChat(host) {
     } else {
       end();
     }
+  }
+
+  // Opens the conversation after the open one in the sidebar, or before it,
+  // as Extras' Alt+↓ and Alt+↑ do, by the card's link, without wrapping
+  // round. On a new chat, the next is the sidebar's first and there's no
+  // previous. It says the conversation's title, then listens there.
+  function openNeighbour(step) {
+    const current = turn;
+    const conversations = sidebarConversations();
+    const index = conversations.findIndex(({ key }) => key === current.id);
+    const target = index === -1 && step < 0 ? null : conversations[index + step];
+    if (!target) {
+      speak([step > 0 ? SAY.noNextChat : SAY.noPreviousChat]);
+      return;
+    }
+    // Canvas draws a conversation's page afresh after the new chat's, but
+    // keeps its mic from one conversation to the next.
+    const stale = current.id ? null : findMic();
+    const basePath = new URL(canvasBase()).pathname;
+    host.navigate(`/${(target.url.pathname + target.url.search).slice(basePath.length)}`);
+    current.id = null;
+    const name = step > 0 ? 'Next chat' : 'Previous chat';
+    const title = spokenTitle(target.title);
+    speak([title ? `${name}: ${title}.` : `${name}.`], () =>
+      listenAgain({ opened: target.key, stale }),
+    );
   }
 
   // Your answer to the question, 'yes', 'no' or null for neither: anything
@@ -439,14 +489,17 @@ export function voiceChat(host) {
 
   // Presses the mic, if you're still looking at the conversation, with Send
   // when the mic stops and Listen again after a reply both on, or for the
-  // answer to a question, or on the new chat you asked for, after the
-  // listening chime when it's on, so the chime isn't heard as you talking.
-  // A new chat's page may still be opening, so it waits for that page's mic,
-  // rather than pressing the last page's.
-  function listenAgain({ question = null, newChat = false, stale = null } = {}) {
-    const { id, baseline, sawActive, prompt } = turn;
+  // answer to a question, or on the chat you asked to open, by its key, or
+  // null for a new chat, after the listening chime when it's on, so the
+  // chime isn't heard as you talking. That chat's page may still be opening,
+  // so it waits for it, and for its mic rather than the stale one of the
+  // last page.
+  function listenAgain({ question = null, opened, stale = null } = {}) {
+    const { baseline, sawActive, prompt } = turn;
+    const opening = opened !== undefined;
+    const id = opening ? opened : turn.id;
     end();
-    const allowed = () => (question || newChat ? chatting() : again());
+    const allowed = () => (question || opening ? chatting() : again());
     if (!allowed()) return;
     let started;
     const press = () => {
@@ -455,7 +508,7 @@ export function voiceChat(host) {
       const mic = findMic();
       const ready = openConversationId() === id && mic && mic !== stale && !mic.disabled && !busy(mic);
       if (!ready) {
-        if (newChat && Date.now() - started < NEW_CHAT_TIMEOUT_MS) {
+        if (opening && Date.now() - started < OPEN_TIMEOUT_MS) {
           timer = setTimeout(press, SEND_CHECK_MS);
         }
         return;

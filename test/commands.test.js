@@ -14,6 +14,13 @@ test('knows each command, without punctuation or case', () => {
   for (const phrase of ['New chat', 'new conversation', 'Start a new chat', 'start a new conversation.']) {
     assert.equal(commandFor(phrase), 'newChat', phrase);
   }
+  for (const phrase of ['Next chat', 'next conversation.', 'Go to the next chat', 'go to the next conversation']) {
+    assert.equal(commandFor(phrase), 'nextChat', phrase);
+  }
+  for (const phrase of ['Previous chat', 'previous conversation.', 'Go to the previous chat', 'go to the previous conversation']) {
+    assert.equal(commandFor(phrase), 'previousChat', phrase);
+  }
+  assert.equal(commandFor('last chat'), null);
   for (const phrase of ['Archive chat', 'archive this chat', 'Archive conversation.', 'archive this conversation']) {
     assert.equal(commandFor(phrase), 'archiveChat', phrase);
   }
@@ -33,9 +40,11 @@ test('ignores commands whose switch is off, as Delete chat is at first', () => {
     commandCancel: false,
     commandRepeat: false,
     commandNewChat: false,
+    commandNextChat: false,
+    commandPreviousChat: false,
     commandArchiveChat: false,
   });
-  for (const phrase of ['stop', 'pause', 'never mind', 'repeat that', 'new chat', 'archive this chat']) {
+  for (const phrase of ['stop', 'pause', 'never mind', 'repeat that', 'new chat', 'next chat', 'previous chat', 'archive this chat']) {
     assert.equal(commandFor(phrase), null, phrase);
   }
 });

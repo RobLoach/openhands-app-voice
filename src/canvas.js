@@ -33,12 +33,29 @@ export const STOP = '[data-testid="stop-button"]';
 export const AGENT_MESSAGE = 'article[data-testid="agent-message"]';
 // A message's actions, such as its copy button, within its article.
 export const MESSAGE_ACTIONS = ':scope > div.absolute';
+// The sidebar's conversation cards, each inside its link, and their titles.
+export const CONVERSATION_CARD = '[data-testid="conversation-card"]';
+export const CARD_TITLE = '[data-testid="conversation-card-title"]';
 // Canvas's open dialogs.
 export const CANVAS_DIALOG = '[aria-modal="true"]';
 // Apps in Customize's menu, in its desktop sidebar and its compact menu, and
 // the pages that have that menu.
 export const CUSTOMIZE_APPS = '[data-testid="sidebar-extensions-/apps"]';
 export const CUSTOMIZE_PAGE = /\/(?:customize|mcp|skills|plugins|apps)\/?$/;
+
+// The sidebar's conversations, in order, as Extras' Alt+↑ and Alt+↓ find
+// them: each card's link, whose query carries Canvas's backend, as in
+// ?backend=…, the conversation's key and its title.
+export function sidebarConversations() {
+  return [...document.querySelectorAll(CONVERSATION_CARD)].flatMap((card) => {
+    const href = card.closest('a[href]')?.getAttribute('href');
+    const url = href ? new URL(href, location.href) : null;
+    const id = url?.pathname.match(CONVERSATION_PATH)?.[1];
+    if (!id) return [];
+    const title = card.querySelector(CARD_TITLE)?.textContent.trim() ?? '';
+    return [{ url, key: conversationKey(id), title }];
+  });
+}
 
 // Canvas's Voice input settings, which send what you say to your own server
 // instead of the browser's speech recognition when they have a URL.
