@@ -8,14 +8,19 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The Node versions in support that package.json's engines allow.
+    strategy:
+      matrix:
+        node: [24, 26]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: lts/*
+          node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm test
       # extension.js is what Canvas installs, so it must match src/, and
-      # carry the licenses of what it bundles.
+      # carry the licenses of what it bundles. Checking one build is enough.
       - name: Check extension.js is built from src/
+        if: matrix.node == 26
         run: git diff --exit-code extension.js THIRD_PARTY_LICENSES.txt

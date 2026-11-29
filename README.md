@@ -81,7 +81,7 @@ Without a **Voice input** server under Canvas's **Settings**, Canvas's mic uses 
 
 ### Tests
 
-The tests run `extension.js` against a Canvas-like page in [jsdom](https://github.com/jsdom/jsdom) with Node's built-in test runner. They need Node 20.19, 22.13 or 24 and newer.
+The tests run `extension.js` against a Canvas-like page in [jsdom](https://github.com/jsdom/jsdom) with Node's built-in test runner. They need Node 24 or newer, as Readium Speech does.
 
 ```
 npm ci
