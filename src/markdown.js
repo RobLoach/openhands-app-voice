@@ -1,16 +1,22 @@
+// Text with each bare URL read as a link to its host, without www. and
+// stopping before trailing punctuation and a closing parenthesis.
+export function speakableLinks(text) {
+  return text.replace(/https?:\/\/(?:www\.)?([^\s/?#:)]+)[^\s)]*?(?=[.,;:!?]*(?:[\s)]|$))/g, 'a link to $1');
+}
+
 // Replies are Markdown, which is read out as raw text. Strip the syntax,
 // read a bare URL as a link to its host, keep a line break between lines,
 // such as list items, headings and table rows, whose cells are read as a
 // list, and cut on a word boundary without splitting an emoji.
 export function plainText(markdown, max = 200) {
-  const text = markdown
+  const stripped = markdown
     .replace(/```[\s\S]*?(?:```|$)/g, ' ')
     .replace(/^\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?\s*)?$/gm, ' ')
     .replace(/^\s*\|(.*?)\|?\s*$/gm, (_, cells) => cells.split('|').map((cell) => cell.trim()).join(', '))
     .replace(/<\/?[a-z][^>]*>/gi, ' ')
     .replace(/\[\^[^\]]*\]:?/g, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/https?:\/\/(?:www\.)?([^\s/?#:)]+)[^\s)]*?(?=[.,;:!?]*(?:[\s)]|$))/g, 'a link to $1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+  const text = speakableLinks(stripped)
     .replace(/^\s*([-*_])(?:\s*\1){2,}\s*$/gm, ' ')
     .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
     .replace(/(?<!\w)(__?)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, '$2')

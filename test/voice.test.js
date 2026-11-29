@@ -554,6 +554,23 @@ test('Read aloud buttons read a long sentence in pieces', async (t) => {
   assert.equal(page.utterances.join(' '), LONG);
 });
 
+test("Read aloud buttons read a message's bare URLs as links to their hosts", async (t) => {
+  const { page } = await voiceChat(t, { readAloud: true });
+  page.document.querySelector('article > div:not(.absolute)').innerHTML = [
+    '<p>See https://github.com/RobLoach/openhands-app-voice/pull/12 for details.</p>',
+    '<p>It is documented (https://www.example.com/docs?page=1).</p>',
+    '<ul><li><a href="http://x.com/a">http://x.com/a</a></li></ul>',
+  ].join('');
+  readAloud(page).click();
+
+  assert.deepEqual(page.utterances, [
+    'See a link to github.com for details.',
+    'It is documented (a link to example.com).',
+    'a link to x.com',
+  ]);
+  for (const sentence of page.utterances) assert.doesNotMatch(sentence, /https?:\/\//);
+});
+
 test('Read aloud buttons go when turned off', async (t) => {
   const { page } = await voiceChat(t, { readAloud: true });
   assert.ok(readAloud(page));

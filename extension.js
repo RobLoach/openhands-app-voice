@@ -5133,19 +5133,25 @@ function silenceDetector(onSilence) {
   return stop;
 }
 
+// Text with each bare URL read as a link to its host, without www. and
+// stopping before trailing punctuation and a closing parenthesis.
+function speakableLinks(text) {
+  return text.replace(/https?:\/\/(?:www\.)?([^\s/?#:)]+)[^\s)]*?(?=[.,;:!?]*(?:[\s)]|$))/g, 'a link to $1');
+}
+
 // Replies are Markdown, which is read out as raw text. Strip the syntax,
 // read a bare URL as a link to its host, keep a line break between lines,
 // such as list items, headings and table rows, whose cells are read as a
 // list, and cut on a word boundary without splitting an emoji.
 function plainText(markdown, max = 200) {
-  const text = markdown
+  const stripped = markdown
     .replace(/```[\s\S]*?(?:```|$)/g, ' ')
     .replace(/^\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?\s*)?$/gm, ' ')
     .replace(/^\s*\|(.*?)\|?\s*$/gm, (_, cells) => cells.split('|').map((cell) => cell.trim()).join(', '))
     .replace(/<\/?[a-z][^>]*>/gi, ' ')
     .replace(/\[\^[^\]]*\]:?/g, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/https?:\/\/(?:www\.)?([^\s/?#:)]+)[^\s)]*?(?=[.,;:!?]*(?:[\s)]|$))/g, 'a link to $1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+  const text = speakableLinks(stripped)
     .replace(/^\s*([-*_])(?:\s*\1){2,}\s*$/gm, ' ')
     .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
     .replace(/(?<!\w)(__?)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, '$2')
@@ -5211,7 +5217,8 @@ function spokenSentences(markdown) {
 }
 
 // One of the agent's messages on the page as speech, read in full, with
-// paragraphs, items and cells as separate sentences.
+// paragraphs, items and cells as separate sentences, and bare URLs read
+// as links to their hosts.
 function messageSentences(article) {
   const copy = article.cloneNode(true);
   for (const node of copy.querySelectorAll(':scope > div.absolute, button')) node.remove();
@@ -5219,7 +5226,7 @@ function messageSentences(article) {
   for (const block of copy.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote')) {
     block.append('\n');
   }
-  return copy.textContent.split(/\n+/).flatMap((line) => sentencesOf(line.replace(/\s+/g, ' ')));
+  return copy.textContent.split(/\n+/).flatMap((line) => sentencesOf(speakableLinks(line.replace(/\s+/g, ' '))));
 }
 
 // Send when the mic stops, Read replies aloud and Hands-free: after you

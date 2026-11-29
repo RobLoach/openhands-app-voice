@@ -2,7 +2,7 @@
 // code left on screen, and the agent's messages on the page read in full.
 
 import { canvasLanguage } from './canvas.js';
-import { plainText } from './markdown.js';
+import { plainText, speakableLinks } from './markdown.js';
 
 // Replies are cut to this many characters, and read a sentence at a time,
 // as Chrome stops reading a long utterance after about 15 seconds.
@@ -51,7 +51,8 @@ export function spokenSentences(markdown) {
 }
 
 // One of the agent's messages on the page as speech, read in full, with
-// paragraphs, items and cells as separate sentences.
+// paragraphs, items and cells as separate sentences, and bare URLs read
+// as links to their hosts.
 export function messageSentences(article) {
   const copy = article.cloneNode(true);
   for (const node of copy.querySelectorAll(':scope > div.absolute, button')) node.remove();
@@ -59,5 +60,5 @@ export function messageSentences(article) {
   for (const block of copy.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote')) {
     block.append('\n');
   }
-  return copy.textContent.split(/\n+/).flatMap((line) => sentencesOf(line.replace(/\s+/g, ' ')));
+  return copy.textContent.split(/\n+/).flatMap((line) => sentencesOf(speakableLinks(line.replace(/\s+/g, ' '))));
 }
