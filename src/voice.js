@@ -200,7 +200,7 @@ export function voiceChat(host) {
       })
       // Without it, there's no telling the reply from the last one.
       .catch(() => {
-        if (turn === current) end();
+        current.lost = true;
       });
   }
 
@@ -223,8 +223,10 @@ export function voiceChat(host) {
       const waited = Date.now() - started;
       const text = composer?.textContent.trim();
       const command = text && !busy(mic) && commandFor(text);
-      // Your last message before this one tells its reply from the last.
+      // Your last message before this one tells its reply from the last, so
+      // it waits for it as long as for what you said.
       const known = turn.baseline !== undefined;
+      const slow = busy(mic) || (text && !known);
       // The answer to a question is never sent, nor heard as a command.
       if (turn.asked) {
         if (text && !busy(mic)) {
@@ -242,8 +244,12 @@ export function voiceChat(host) {
         send.click();
         if (awaitsReply()) waitForReply();
         else end();
-      } else if (waited < (busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
+      } else if (text && turn.lost && !busy(mic)) {
+        speak([SAY.unreachable]);
+      } else if (waited < (slow ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
         timer = setTimeout(trySend, SEND_CHECK_MS);
+      } else if (text && !known) {
+        speak([SAY.unreachable]);
       } else {
         end();
       }
@@ -531,7 +537,10 @@ export function voiceChat(host) {
       !!message && current.baseline !== undefined && message !== current.baseline;
     const running = ACTIVE_STATUSES.has(status);
     if (answered && current.stage === 'dictated') current.stage = 'waiting';
-    if (current.stage === 'dictated' && Date.now() - current.dictated >= DICTATED_TIMEOUT_MS) {
+    if (
+      current.stage === 'dictated' &&
+      (current.lost || Date.now() - current.dictated >= DICTATED_TIMEOUT_MS)
+    ) {
       end();
       return;
     }

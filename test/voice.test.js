@@ -1529,6 +1529,41 @@ test("waits to send until it knows your last message, so it knows the reply", as
   assert.deepEqual(page.utterances, ['Done.', 'All tests pass.']);
 });
 
+test('waits for your last message longer than it takes to say it, then sends', async (t) => {
+  const { page, host } = await voiceChat(t);
+  const request = host.agentServer.request;
+  let release;
+  const slow = new Promise((resolve) => (release = resolve));
+  host.agentServer.request = async (options) => {
+    if (options.path.startsWith('/api/conversations?')) await slow;
+    return request(options);
+  };
+  await say(page, 'Run the tests');
+  await page.wait(5000);
+  assert.deepEqual(page.sent, []);
+
+  release();
+  await flush();
+  await page.wait(100);
+  assert.deepEqual(page.sent, ['Run the tests']);
+});
+
+test("says it can't reach the agent when your last message can't be had", async (t) => {
+  const { page, host } = await voiceChat(t);
+  const request = host.agentServer.request;
+  host.agentServer.request = async (options) => {
+    if (options.path.startsWith('/api/conversations?')) throw new Error('offline');
+    return request(options);
+  };
+  await say(page, 'Run the tests');
+
+  assert.deepEqual(page.sent, []);
+  assert.deepEqual(page.utterances, ["Can't reach the agent."]);
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+  assert.equal(page.wakeLocks, 0);
+});
+
 test('Read aloud buttons go with the app, and come back working', async (t) => {
   const { page, host } = await voiceChat(t, { readAloud: true });
   page.document.querySelector('[data-voice-read-aloud]').click();
