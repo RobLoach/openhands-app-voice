@@ -22,7 +22,14 @@ test('lists every switch under its group, off at first but two', async (t) => {
   assert.equal(switchFor(page, 'onDeviceOnly').checked, true);
 });
 
-const COMMAND_KEYS = ['commandStop', 'commandCancel', 'commandRepeat', 'commandNewChat', 'commandDeleteChat'];
+const COMMAND_KEYS = [
+  'commandStop',
+  'commandCancel',
+  'commandRepeat',
+  'commandNewChat',
+  'commandConfirm',
+  'commandDeleteChat',
+];
 
 test('lists Voice commands in Voice input once Send when the mic stops is on', async (t) => {
   const page = setupPage(t, { url: SETTINGS_URL });
@@ -52,11 +59,13 @@ test('lists Voice commands in Voice input once Send when the mic stops is on', a
       ['commandCancel', 'Never mind', true],
       ['commandRepeat', 'Repeat', true],
       ['commandNewChat', 'New chat', true],
+      ['commandConfirm', 'Confirm actions', true],
       ['commandDeleteChat', 'Delete chat', false],
     ],
   );
   for (const input of switches) assert.equal(input.closest('.grid > div').hidden, false, input.id);
   assert.equal(hint(page, 'commandDeleteChat'), 'Say "delete chat" to delete this conversation.');
+  assert.equal(hint(page, 'commandConfirm'), 'Say "yes" or "no" when the agent asks to confirm.');
   assert.equal(hint(page, 'autoSend'), "Send what you say once the mic stops, unless it's a voice command.");
 
   switchFor(page, 'commandDeleteChat').click();

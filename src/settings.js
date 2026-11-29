@@ -64,7 +64,8 @@ export const SWITCHES = [
     description: 'Chime when Canvas listens again, so you know when to talk.',
     needs: ['autoSend', 'listenAgain'],
   },
-  // The spoken commands, each of which is sent as a message while it's off.
+  // The spoken commands, each of which is sent as a message while it's off,
+  // and Confirm actions, which answers the agent asking you to confirm one.
   // Delete chat is off at first, as it deletes.
   {
     key: 'commandStop',
@@ -99,6 +100,15 @@ export const SWITCHES = [
     subgroup: 'Voice commands',
     label: 'New chat',
     description: 'Say "new chat" to start a new conversation.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandConfirm',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Confirm actions',
+    description: 'Say "yes" or "no" when the agent asks to confirm.',
     needs: ['autoSend'],
     default: true,
   },

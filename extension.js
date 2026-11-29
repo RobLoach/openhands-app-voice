@@ -140,7 +140,8 @@ const SWITCHES = [
     description: 'Chime when Canvas listens again, so you know when to talk.',
     needs: ['autoSend', 'listenAgain'],
   },
-  // The spoken commands, each of which is sent as a message while it's off.
+  // The spoken commands, each of which is sent as a message while it's off,
+  // and Confirm actions, which answers the agent asking you to confirm one.
   // Delete chat is off at first, as it deletes.
   {
     key: 'commandStop',
@@ -175,6 +176,15 @@ const SWITCHES = [
     subgroup: 'Voice commands',
     label: 'New chat',
     description: 'Say "new chat" to start a new conversation.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandConfirm',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Confirm actions',
+    description: 'Say "yes" or "no" when the agent asks to confirm.',
     needs: ['autoSend'],
     default: true,
   },
@@ -5301,8 +5311,16 @@ const SWITCH_FOR = {
   deleteChat: 'commandDeleteChat',
 };
 
-// What you can say to "Delete this chat?" to delete it.
-const YES = new Set(['yes', 'yes delete it', 'delete']);
+// What you can say to a question, by the question: Delete chat's "Delete
+// this chat?", where anything but yes keeps it, and the agent asking you to
+// confirm an action.
+const ANSWERS = {
+  deleteChat: { yes: ['yes', 'yes delete it', 'delete'] },
+  confirm: {
+    yes: ['yes', 'yes do it', 'approve', 'go ahead'],
+    no: ['no', 'reject', 'dont', 'stop'],
+  },
+};
 
 const heard = (text) =>
   text
@@ -5318,7 +5336,12 @@ function commandFor(text) {
   return command && settings[SWITCH_FOR[command]] ? command : null;
 }
 
-const isYes = (text) => YES.has(heard(text));
+// Your answer to the question, 'yes' or 'no', or null when it's neither.
+function answerFor(question, text) {
+  const said = heard(text);
+  const found = Object.entries(ANSWERS[question]).find(([, phrases]) => phrases.includes(said));
+  return found?.[0] ?? null;
+}
 
 // Hands-free: stops Canvas's mic once you stop talking, from the mic's
 // level on a second stream, as Canvas's own recognition gives no sign until
@@ -5523,6 +5546,11 @@ const FAILED_CHECKS = 5;
 // What's said instead of a reply.
 const SAY = {
   waiting_for_confirmation: 'The agent needs your confirmation.',
+  askConfirm: 'The agent needs your confirmation. Say yes or no.',
+  accepted: 'Going ahead.',
+  rejected: 'Okay, I told it no.',
+  unanswered: "I'll leave it for you.",
+  notAnswered: "Couldn't answer the agent.",
   error: 'The agent stopped with an error.',
   stuck: 'The agent got stuck.',
   unreachable: "Can't reach the agent.",
@@ -5550,7 +5578,8 @@ function sendButton(mic) {
 // by pressing the mic, or without Listen again after a reply, ends. Without
 // Send when the mic stops, it goes listening → dictated, until you send, →
 // waiting → speaking, and without Read replies aloud, it ends once sent.
-// Delete chat asks first, and listens for one answer, as a turn that's
+// Delete chat asks first, and with Confirm actions, so does the agent
+// needing your confirmation; each listens for one answer, as a turn that's
 // asking. Pressing a key while it waits or speaks, leaving the conversation
 // or turning both off ends it. Each step that waits checks the turn is still the
 // current one after.
@@ -5562,8 +5591,9 @@ function voiceChat(host) {
       path: `/api/conversations?${ids.map((id) => `ids=${conversationKey(id)}`).join('&')}`,
     });
   // The turn: its stage, the conversation it's in, null on a new chat until
-  // Canvas opens it, your last message there when it started, and whether
-  // the run answering you was seen going.
+  // Canvas opens it, your last message there when it started, whether the
+  // run answering you was seen going, and the agent's latest event when it
+  // asked you to confirm, and once you've answered.
   let turn = null;
   let wasPressed = false;
   let timer = 0;
@@ -5571,8 +5601,8 @@ function voiceChat(host) {
   let unlocked = false;
   // The screen's wake lock while a turn goes, as a promise of it.
   let wakeLock = null;
-  // The conversation Delete chat asks about, as the mic is pressed for the
-  // answer.
+  // The question asked, 'deleteChat' or 'confirm', with the turn that asked
+  // it, as the mic is pressed for the answer.
   let asking = null;
 
   const chatting = () => settings.autoSend || settings.readReplies;
@@ -5580,8 +5610,11 @@ function voiceChat(host) {
   const at = (stage) => turn?.stage === stage;
   // Listen again after a reply works with Send when the mic stops alone.
   const again = () => settings.autoSend && settings.listenAgain;
-  // A turn waits for the reply to read it aloud, or to listen again after it.
-  const awaitsReply = () => settings.readReplies || again();
+  // Confirm actions works with Send when the mic stops, as the commands do.
+  const confirms = () => settings.autoSend && settings.commandConfirm;
+  // A turn waits for the reply to read it aloud, to listen again after it,
+  // or for the agent to ask you to confirm.
+  const awaitsReply = () => settings.readReplies || again() || confirms();
 
   // Ends the turn, and stops whatever's read aloud, such as its reply.
   function end() {
@@ -5631,10 +5664,15 @@ function voiceChat(host) {
     end();
     const id = openConversationId();
     const current = { stage: 'listening', id, baseline: id ? undefined : null, sawActive: false };
-    if (asked && asked === id) current.asked = id;
+    // The answer goes on with the turn that asked, still waiting for its
+    // reply once you've confirmed.
+    if (asked?.id === id) {
+      const { question, baseline, sawActive, prompt } = asked;
+      Object.assign(current, { asked: question, baseline, sawActive, prompt });
+    }
     turn = current;
     keepAwake();
-    if (!id) return;
+    if (!id || current.baseline !== undefined) return;
     loadConversations([id])
       .then(([info]) => {
         current.baseline = info?.last_user_message_id ?? null;
@@ -5666,28 +5704,23 @@ function voiceChat(host) {
       const command = text && !busy(mic) && commandFor(text);
       // Your last message before this one tells its reply from the last.
       const known = turn.baseline !== undefined;
-      // The answer to Delete chat's question is never sent.
+      // The answer to a question is never sent, nor heard as a command.
       if (turn.asked) {
         if (text && !busy(mic)) {
           clearComposer(composer);
-          if (isYes(text)) deleteChat(turn.asked);
-          else speak([SAY.kept], false);
+          answer(turn.asked, answerFor(turn.asked, text));
         } else if (waited < (busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
           timer = setTimeout(trySend, SEND_CHECK_MS);
         } else {
-          speak([SAY.kept], false);
+          answer(turn.asked, null);
         }
       } else if (command) {
         clearComposer(composer);
         runCommand(command);
       } else if (text && known && send && !send.disabled && !busy(mic)) {
         send.click();
-        if (!awaitsReply()) {
-          end();
-          return;
-        }
-        turn.stage = 'waiting';
-        timer = setTimeout(checkReply, REPLY_CHECK_MS);
+        if (awaitsReply()) waitForReply();
+        else end();
       } else if (waited < (busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
         timer = setTimeout(trySend, SEND_CHECK_MS);
       } else {
@@ -5695,6 +5728,11 @@ function voiceChat(host) {
       }
     };
     timer = setTimeout(trySend, SEND_CHECK_MS);
+  }
+
+  function waitForReply() {
+    turn.stage = 'waiting';
+    timer = setTimeout(checkReply, REPLY_CHECK_MS);
   }
 
   // Canvas's message box keeps its text in its own state, which hears input.
@@ -5711,50 +5749,91 @@ function voiceChat(host) {
     const current = turn;
     if (command === 'stop') {
       document.querySelector(STOP)?.click();
-      speak(['Stopped.'], false);
+      speak(['Stopped.']);
     } else if (command === 'cancel') {
       end();
     } else if (command === 'newChat') {
       host.navigate('/conversations');
       current.id = null;
-      speak(['New chat.'], true);
+      speak(['New chat.'], listenAgain);
     } else if (command === 'repeat' && current.id) {
       const result = await host.agentServer
         .request({ path: `/api/conversations/${current.id}/agent_final_response` })
         .catch(() => null);
       if (turn !== current) return;
-      speak(spokenSentences(result?.response ?? ''), true);
+      speak(spokenSentences(result?.response ?? ''), listenAgain);
     } else if (command === 'deleteChat') {
-      if (current.id) speak([SAY.askDelete], 'ask');
-      else speak([SAY.nothingToDelete], false);
+      if (current.id) speak([SAY.askDelete], () => listenAgain('deleteChat'));
+      else speak([SAY.nothingToDelete]);
     } else {
       end();
     }
   }
 
+  // Your answer to the question, 'yes', 'no' or null for neither: anything
+  // but yes keeps the chat, and the agent's left for you to confirm on
+  // screen without one.
+  function answer(question, said) {
+    if (question === 'deleteChat') {
+      if (said === 'yes') deleteChat();
+      else speak([SAY.kept]);
+    } else if (said) {
+      respondToConfirmation(said === 'yes');
+    } else {
+      speak([SAY.unanswered]);
+    }
+  }
+
   // Deletes the conversation once you've said yes, as Extras' Alt+Delete
   // does, and opens a new chat.
-  async function deleteChat(id) {
+  async function deleteChat() {
     const current = turn;
     const deleted = await host.agentServer
-      .request({ path: `/api/conversations/${id}`, method: 'DELETE' })
+      .request({ path: `/api/conversations/${current.id}`, method: 'DELETE' })
       .then(
         () => true,
         () => false,
       );
     if (turn !== current) return;
     if (!deleted) {
-      speak([SAY.notDeleted], false);
+      speak([SAY.notDeleted]);
       return;
     }
     host.navigate('/conversations');
     current.id = null;
-    speak([SAY.deleted], false);
+    speak([SAY.deleted]);
+  }
+
+  // Accepts or rejects the action the agent asked about, as Canvas's buttons
+  // do, then waits for the agent to go on, or to answer the rejection.
+  async function respondToConfirmation(accept) {
+    const current = turn;
+    const body = accept ? { accept } : { accept, reason: 'Rejected by voice.' };
+    const sent = await host.agentServer
+      .request({
+        path: `/api/conversations/${current.id}/events/respond_to_confirmation`,
+        method: 'POST',
+        body,
+      })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (turn !== current) return;
+    if (!sent) {
+      speak([SAY.notAnswered]);
+      return;
+    }
+    // Until the agent goes on, it still looks like it's asking.
+    current.responded = current.prompt;
+    speak([accept ? SAY.accepted : SAY.rejected], waitForReply);
   }
 
   // The reply is in once the run that answers your message has stopped:
   // the run was seen going, or the agent has added to the conversation since
-  // your message. Without Read replies aloud, it only listens again.
+  // your message. Without Read replies aloud, it only listens again. With
+  // Confirm actions, the agent asking you to confirm asks you, whether or
+  // not replies are read.
   async function checkReply() {
     if (!awaitsReply()) {
       end();
@@ -5774,7 +5853,7 @@ function voiceChat(host) {
     if (turn !== current) return;
     current.failures = failed ? (current.failures ?? 0) + 1 : 0;
     if (current.failures >= FAILED_CHECKS) {
-      if (settings.readReplies) speak([SAY.unreachable], false);
+      if (settings.readReplies) speak([SAY.unreachable]);
       else end();
       return;
     }
@@ -5790,12 +5869,16 @@ function voiceChat(host) {
     }
     if (answered && running) current.sawActive = true;
     const agentActed = !!info?.leaf_event_id && info.leaf_event_id !== message;
-    const needsYou = status === 'waiting_for_confirmation';
+    const needsYou =
+      status === 'waiting_for_confirmation' && info.leaf_event_id !== current.responded;
     if (!answered || (running && !needsYou) || (!running && !current.sawActive && !agentActed)) {
       timer = setTimeout(checkReply, REPLY_CHECK_MS);
       return;
     }
-    if (!settings.readReplies) {
+    if (needsYou && confirms()) {
+      current.prompt = info.leaf_event_id;
+      speak([SAY.askConfirm], () => listenAgain('confirm'));
+    } else if (!settings.readReplies) {
       if (status === 'finished') listenAgain();
       else end();
     } else if (status === 'finished') {
@@ -5803,29 +5886,27 @@ function voiceChat(host) {
         .request({ path: `/api/conversations/${current.id}/agent_final_response` })
         .catch(() => null);
       if (turn !== current) return;
-      speak(spokenSentences(result?.response ?? ''), true);
+      speak(spokenSentences(result?.response ?? ''), listenAgain);
     } else if (SAY[status]) {
-      speak([SAY[status]], false);
+      speak([SAY[status]]);
     } else {
       end();
     }
   }
 
-  // Reads the sentences, then, after a reply, listens again if you're still
-  // looking at the conversation, or after a question ('ask'), listens for
-  // the answer. Reading something else, such as with a Read aloud button,
-  // ends the turn.
-  function speak(sentences, again) {
-    const done = () => (again ? listenAgain(again === 'ask') : end());
+  // Reads the sentences, then does what's next, such as listening again,
+  // or for the answer to a question, or by default ends the turn. Reading
+  // something else, such as with a Read aloud button, ends the turn.
+  function speak(sentences, next = end) {
     if (!sentences.length || speechProblem()) {
-      done();
+      next();
       return;
     }
     const current = turn;
     current.stage = 'speaking';
     read(sentences, {
       onDone: () => {
-        if (turn === current) done();
+        if (turn === current) next();
       },
       onStopped: () => {
         if (turn === current) end();
@@ -5833,19 +5914,20 @@ function voiceChat(host) {
     });
   }
 
-  // Presses the mic, with Send when the mic stops and Listen again after a
-  // reply both on, or for the answer to a question, after the listening
-  // chime when it's on, so the chime isn't heard as you talking.
-  function listenAgain(ask = false) {
-    const { id } = turn;
+  // Presses the mic, if you're still looking at the conversation, with Send
+  // when the mic stops and Listen again after a reply both on, or for the
+  // answer to a question, after the listening chime when it's on, so the
+  // chime isn't heard as you talking.
+  function listenAgain(question = null) {
+    const { id, baseline, sawActive, prompt } = turn;
     end();
-    const allowed = () => (ask ? chatting() : again());
+    const allowed = () => (question ? chatting() : again());
     if (!allowed()) return;
     const press = () => {
       const mic = findMic();
       if (!allowed() || document.hidden || openConversationId() !== id) return;
       if (!mic || mic.disabled || pressed(mic) || busy(mic)) return;
-      asking = ask ? id : null;
+      asking = question ? { question, id, baseline, sawActive, prompt } : null;
       mic.click();
     };
     if (!again() || !settings.listeningChime) {

@@ -32,8 +32,16 @@ const SWITCH_FOR = {
   deleteChat: 'commandDeleteChat',
 };
 
-// What you can say to "Delete this chat?" to delete it.
-const YES = new Set(['yes', 'yes delete it', 'delete']);
+// What you can say to a question, by the question: Delete chat's "Delete
+// this chat?", where anything but yes keeps it, and the agent asking you to
+// confirm an action.
+const ANSWERS = {
+  deleteChat: { yes: ['yes', 'yes delete it', 'delete'] },
+  confirm: {
+    yes: ['yes', 'yes do it', 'approve', 'go ahead'],
+    no: ['no', 'reject', 'dont', 'stop'],
+  },
+};
 
 const heard = (text) =>
   text
@@ -49,4 +57,9 @@ export function commandFor(text) {
   return command && settings[SWITCH_FOR[command]] ? command : null;
 }
 
-export const isYes = (text) => YES.has(heard(text));
+// Your answer to the question, 'yes' or 'no', or null when it's neither.
+export function answerFor(question, text) {
+  const said = heard(text);
+  const found = Object.entries(ANSWERS[question]).find(([, phrases]) => phrases.includes(said));
+  return found?.[0] ?? null;
+}

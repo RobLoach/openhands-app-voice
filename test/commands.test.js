@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { commandFor, isYes } from '../src/commands.js';
+import { answerFor, commandFor } from '../src/commands.js';
 import { saveSettings, settings } from '../src/settings.js';
 
 // The settings as they are at first, with the given switches turned.
@@ -29,6 +29,20 @@ test('ignores commands whose switch is off, as Delete chat is at first', () => {
 });
 
 test('hears yes to Delete chat', () => {
-  for (const answer of ['Yes.', 'yes, delete it', 'Delete']) assert.equal(isYes(answer), true, answer);
-  for (const answer of ['no', 'yes please keep it', '']) assert.equal(isYes(answer), false, answer);
+  for (const answer of ['Yes.', 'yes, delete it', 'Delete']) {
+    assert.equal(answerFor('deleteChat', answer), 'yes', answer);
+  }
+  for (const answer of ['no', 'yes please keep it', '']) {
+    assert.equal(answerFor('deleteChat', answer), null, answer);
+  }
+});
+
+test("hears yes or no to the agent's confirmation", () => {
+  for (const answer of ['Yes.', 'Yes, do it.', 'Approve', 'Go ahead!']) {
+    assert.equal(answerFor('confirm', answer), 'yes', answer);
+  }
+  for (const answer of ['No.', 'Reject', "Don't", 'Stop!']) {
+    assert.equal(answerFor('confirm', answer), 'no', answer);
+  }
+  for (const answer of ['maybe', 'delete', '']) assert.equal(answerFor('confirm', answer), null, answer);
 });

@@ -150,7 +150,8 @@ test('without Read replies aloud, plays the listening chime, then listens again'
 
 for (const status of ['error', 'stuck', 'waiting_for_confirmation']) {
   test(`without Read replies aloud, doesn't listen again when the agent is ${status}`, async (t) => {
-    const { page, host } = await voiceChat(t, { autoSend: true, listeningChime: true });
+    const settings = { autoSend: true, listeningChime: true, commandConfirm: false };
+    const { page, host } = await voiceChat(t, settings);
     await say(page, 'Run the tests');
     await reply(page, host, status);
     await page.wait(1000);
@@ -319,8 +320,8 @@ test('reads a long reply in part, pointing to the chat for the rest', async (t) 
   for (const sentence of page.utterances) assert.doesNotMatch(sentence, /…/);
 });
 
-test('says when the agent needs your confirmation, without listening again', async (t) => {
-  const { page, host } = await voiceChat(t);
+test('says when the agent needs your confirmation, without listening again, with Confirm actions off', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, commandConfirm: false });
   await say(page, 'Delete the branch');
   await page.wait(2000);
   host.statuses[A] = 'waiting_for_confirmation';
@@ -329,6 +330,111 @@ test('says when the agent needs your confirmation, without listening again', asy
   assert.deepEqual(page.utterances, ['The agent needs your confirmation.']);
   await page.finishSpeaking();
   assert.equal(listening(page), false);
+  assert.deepEqual(host.posted, []);
+});
+
+const CONFIRM_PATH = `/api/conversations/${A}/events/respond_to_confirmation`;
+
+// The agent asks you to confirm an action, and Voice chat asks you.
+async function askToConfirm(page, host) {
+  await say(page, 'Delete the branch');
+  await reply(page, host, 'waiting_for_confirmation');
+  assert.deepEqual(page.utterances, ['The agent needs your confirmation. Say yes or no.']);
+  await page.finishSpeaking();
+}
+
+test('confirms the action when you say yes, then reads the reply once the agent goes on', async (t) => {
+  // Listening for the answer, though Listen again after a reply is off.
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, listenAgain: false });
+  await askToConfirm(page, host);
+  await answer(page, 'Yes, do it.');
+
+  assert.deepEqual(host.posted, [[CONFIRM_PATH, { accept: true }]]);
+  assert.deepEqual(page.sent, ['Delete the branch']);
+  assert.equal(composerText(page), '');
+  assert.deepEqual(page.utterances.slice(1), ['Going ahead.']);
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+
+  // It doesn't ask again while the agent hasn't gone on yet.
+  await page.wait(2000);
+  assert.deepEqual(page.utterances.slice(2), []);
+  host.statuses[A] = 'running';
+  host.turns[A].leaf = 'e3';
+  await page.wait(2000);
+  host.statuses[A] = 'finished';
+  host.turns[A].leaf = 'e4';
+  await page.wait(2000);
+  assert.deepEqual(page.utterances.slice(2), ['Done.', 'All tests pass.']);
+  assert.equal(host.posted.length, 1);
+});
+
+test('rejects the action when you say no, then waits for the agent to answer', async (t) => {
+  const { page, host } = await voiceChat(t);
+  await askToConfirm(page, host);
+  // Not heard as the Stop command.
+  let stopped = 0;
+  page.document
+    .querySelector('[data-testid="stop-button"]')
+    .addEventListener('click', () => (stopped += 1));
+  await answer(page, 'Stop');
+
+  assert.equal(stopped, 0);
+  assert.deepEqual(host.posted, [[CONFIRM_PATH, { accept: false, reason: 'Rejected by voice.' }]]);
+  assert.deepEqual(page.sent, ['Delete the branch']);
+  assert.equal(composerText(page), '');
+  assert.deepEqual(page.utterances.slice(1), ['Okay, I told it no.']);
+
+  await page.finishSpeaking();
+  await reply(page, host);
+  assert.deepEqual(page.utterances.slice(2), ['Done.', 'All tests pass.']);
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+});
+
+test('asks to confirm without Read replies aloud, and listens for the answer', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, listenAgain: false });
+  await askToConfirm(page, host);
+  await answer(page, 'No');
+
+  assert.deepEqual(host.posted, [[CONFIRM_PATH, { accept: false, reason: 'Rejected by voice.' }]]);
+  assert.deepEqual(page.utterances.slice(1), ['Okay, I told it no.']);
+});
+
+for (const [said, wait] of [
+  ['Maybe later', 0],
+  ['', 3000],
+]) {
+  test(`leaves the confirmation for you when you say ${said ? 'something else' : 'nothing'}`, async (t) => {
+    const { page, host } = await voiceChat(t);
+    await askToConfirm(page, host);
+    await answer(page, said);
+    await page.wait(wait);
+
+    assert.deepEqual(host.posted, []);
+    assert.deepEqual(page.sent, ['Delete the branch']);
+    assert.equal(composerText(page), '');
+    assert.deepEqual(page.utterances.slice(1), ["I'll leave it for you."]);
+    await page.finishSpeaking();
+    await page.wait(4000);
+    assert.equal(listening(page), false);
+    assert.deepEqual(page.utterances.slice(2), []);
+  });
+}
+
+test("says when it couldn't answer the agent", async (t) => {
+  const { page, host } = await voiceChat(t);
+  host.postFails = true;
+  await askToConfirm(page, host);
+  await answer(page, 'go ahead');
+
+  assert.ok(host.requests.includes(`POST ${CONFIRM_PATH}`));
+  assert.deepEqual(page.utterances.slice(1), ["Couldn't answer the agent."]);
+  assert.deepEqual(page.sent, ['Delete the branch']);
+  await page.finishSpeaking();
+  await page.wait(4000);
+  assert.equal(listening(page), false);
+  assert.deepEqual(page.utterances.slice(2), []);
 });
 
 for (const [status, text] of [
