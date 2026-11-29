@@ -151,6 +151,24 @@ test("reads a reply's tables, task lists and HTML as text, not syntax", async (t
   for (const sentence of page.utterances) assert.doesNotMatch(sentence, /\||---|</);
 });
 
+test("reads a reply's bare URLs as links to their hosts", async (t) => {
+  const { page, host } = await voiceChat(t);
+  host.finalResponse = [
+    'See https://github.com/RobLoach/openhands-app-voice/pull/12 for details.',
+    'It is documented (https://www.example.com/docs?page=1).',
+    'Read more at http://x.com/a.',
+  ].join('\n');
+  await say(page, 'Explain');
+  await reply(page, host);
+
+  assert.deepEqual(page.utterances, [
+    'See a link to github.com for details.',
+    'It is documented (a link to example.com).',
+    'Read more at a link to x.com.',
+  ]);
+  for (const sentence of page.utterances) assert.doesNotMatch(sentence, /https?:\/\//);
+});
+
 // A 500 character sentence, of clauses between commas.
 const LONG = `${Array.from({ length: 18 }, (_, i) => `then clause number ${i + 10} runs`).join(', ')}.`;
 

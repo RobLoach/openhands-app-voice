@@ -5124,9 +5124,9 @@ function silenceDetector(onSilence) {
 }
 
 // Replies are Markdown, which is read out as raw text. Strip the syntax,
-// keeping a line break between lines, such as list items, headings and table
-// rows, whose cells are read as a list, and cut on a word boundary without
-// splitting an emoji.
+// read a bare URL as a link to its host, keep a line break between lines,
+// such as list items, headings and table rows, whose cells are read as a
+// list, and cut on a word boundary without splitting an emoji.
 function plainText(markdown, max = 200) {
   const text = markdown
     .replace(/```[\s\S]*?(?:```|$)/g, ' ')
@@ -5135,6 +5135,7 @@ function plainText(markdown, max = 200) {
     .replace(/<\/?[a-z][^>]*>/gi, ' ')
     .replace(/\[\^[^\]]*\]:?/g, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/(?:www\.)?([^\s/?#:)]+)[^\s)]*?(?=[.,;:!?]*(?:[\s)]|$))/g, 'a link to $1')
     .replace(/^\s*([-*_])(?:\s*\1){2,}\s*$/gm, ' ')
     .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
     .replace(/(?<!\w)(__?)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, '$2')
