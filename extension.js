@@ -2203,7 +2203,6 @@ function loadVoices() {
   return loading;
 }
 
-
 // Voices the browser finds after Readium gave up waiting for them: Readium
 // reads them, once it's been asked to, and then onFound runs. Returns what
 // stops watching.
@@ -3014,9 +3013,7 @@ function answerFor(question, text) {
   return found?.[0] ?? null;
 }
 
-// A question on screen, as Canvas asks before deleting a conversation, for
-// Delete chat and Confirm actions to ask as it's spoken, so it can be
-// answered by a click too.
+// Also in openhands-app-extras; keep the two in step.
 
 
 const DIALOG_ID = 'openhands-voice-dialog';
@@ -3313,10 +3310,9 @@ function messageSentences(article) {
 }
 
 // Send when the mic stops, Read replies aloud and Stop the mic when I
-// pause: after you
-// speak a message with Canvas's mic, send it, read the agent's reply aloud,
-// and with both and Listen again after a reply, listen again, and stop the
-// mic once you stop talking.
+// pause: after you speak a message with Canvas's mic, send it, read the
+// agent's reply aloud, listen again with Listen again after a reply, and
+// stop the mic once you stop talking.
 
 
 // A run's statuses while it goes.
@@ -3342,20 +3338,18 @@ const FAILED_CHECKS = 5;
 const AWAKE_WAITING_MS = 2 * MINUTE_MS;
 
 // What's said instead of a reply.
+const NEEDS_CONFIRMATION = 'The agent needs your confirmation.';
 const SAY = {
-  waiting_for_confirmation: 'The agent needs your confirmation.',
-  askConfirm: 'The agent needs your confirmation. Say yes or no.',
+  askConfirm: `${NEEDS_CONFIRMATION} Say yes or no.`,
   askConfirmAction: (action) => `The agent wants to ${action}. Say yes or no.`,
   askConfirmActions: (count) => `The agent wants to do ${count} things. Say yes or no.`,
   askConfirmTitle: 'Allow this?',
-  askConfirmGeneric: 'The agent needs your confirmation.',
+  askConfirmGeneric: NEEDS_CONFIRMATION,
   askConfirmHint: 'Say "yes" or "no", or choose below.',
   accepted: 'Going ahead.',
   rejected: 'Okay, I told it no.',
   unanswered: "I'll leave it for you.",
   notAnswered: "Couldn't answer the agent.",
-  error: 'The agent stopped with an error.',
-  stuck: 'The agent got stuck.',
   unreachable: "Can't reach the agent.",
   askDelete: 'Delete this chat? Say yes to delete it.',
   askDeleteTitle: 'Delete this chat?',
@@ -3370,6 +3364,13 @@ const SAY = {
   noNextChat: "There's no next chat.",
   noPreviousChat: "There's no previous chat.",
 };
+// What's said instead of a reply when the run stops without one, by its
+// status.
+const SAY_FOR_STATUS = new Map([
+  ['waiting_for_confirmation', NEEDS_CONFIRMATION],
+  ['error', 'The agent stopped with an error.'],
+  ['stuck', 'The agent got stuck.'],
+]);
 
 // A conversation's title as it's read: without its emoji, or a full stop of
 // its own.
@@ -3405,9 +3406,10 @@ function sendButton(mic) {
 // waiting → speaking, and without Read replies aloud, it ends once sent.
 // Delete chat asks first, and with Confirm actions, so does the agent
 // needing your confirmation, saying what it wants to do; each asks on
-// screen too, and listens for one answer, as a turn that's asking. Pressing a key while it waits or speaks, leaving the
-// conversation or turning both off ends it. Each step that waits checks the
-// turn is still the current one after.
+// screen too, and listens for one answer, as a turn that's asking. Pressing
+// a key while it waits or speaks, leaving the conversation or turning both
+// off ends it. Each step that waits checks the turn is still the current
+// one after.
 function voiceChat(host) {
   // Conversations from the Agent Server, by id, as its batch endpoint gives
   // them.
@@ -3426,7 +3428,8 @@ function voiceChat(host) {
   let clearing = 0;
   let stopDetector = null;
   let unlocked = false;
-  // The screen's wake lock while a turn goes, as a promise of it.
+  // The screen's wake lock while a turn goes, but for a long wait for the
+  // reply, as a promise of it.
   let wakeLock = null;
   // The question asked, 'deleteChat' or 'confirm', with the turn that asked
   // it, as the mic is pressed for the answer.
@@ -3507,7 +3510,8 @@ function voiceChat(host) {
       .then(([info]) => {
         current.baseline = info?.last_user_message_id ?? null;
       })
-      // Without it, there's no telling the reply from the last one.
+      // Without it, there's no telling the reply from the last one, so what
+      // you say isn't sent.
       .catch(() => {
         current.lost = true;
       });
@@ -3855,8 +3859,8 @@ function voiceChat(host) {
       else end();
     } else if (status === 'finished') {
       readReply(current);
-    } else if (SAY[status]) {
-      speak([SAY[status]]);
+    } else if (SAY_FOR_STATUS.has(status)) {
+      speak([SAY_FOR_STATUS.get(status)]);
     } else {
       end();
     }
@@ -3871,9 +3875,10 @@ function voiceChat(host) {
     speak(spokenSentences(result?.response ?? ''), listenAgain);
   }
 
-  // Reads the sentences, then does what's next, such as listening again,
-  // or for the answer to a question, or by default ends the turn. Reading
-  // something else, such as with a Read aloud button, ends the turn.
+  // Reads the sentences, keeping the screen awake, then does what's next,
+  // such as listening again, or for the answer to a question, or by default
+  // ends the turn. Reading something else, such as with a Read aloud button,
+  // ends the turn.
   function speak(sentences, next = end) {
     if (!sentences.length || speechProblem()) {
       next();

@@ -124,7 +124,6 @@ export function loadVoices() {
   return loading;
 }
 
-
 // Voices the browser finds after Readium gave up waiting for them: Readium
 // reads them, once it's been asked to, and then onFound runs. Returns what
 // stops watching.

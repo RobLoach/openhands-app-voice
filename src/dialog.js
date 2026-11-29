@@ -1,3 +1,5 @@
+// Also in openhands-app-extras; keep the two in step.
+
 // A question on screen, as Canvas asks before deleting a conversation, for
 // Delete chat and Confirm actions to ask as it's spoken, so it can be
 // answered by a click too.
