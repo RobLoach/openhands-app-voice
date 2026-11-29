@@ -5421,12 +5421,14 @@ const SWITCH_FOR = {
 
 // What you can say to a question, by the question: Delete chat's "Delete
 // this chat?", where anything but yes keeps it, and the agent asking you to
-// confirm an action.
+// confirm an action. Either takes a plain yes or no, however it's said.
+const YES = ['yes', 'yeah', 'yep', 'sure'];
+const NO = ['no', 'nope', 'naw'];
 const ANSWERS = {
-  deleteChat: { yes: ['yes', 'yes delete it', 'delete'] },
+  deleteChat: { yes: [...YES, 'yes delete it', 'delete'], no: NO },
   confirm: {
-    yes: ['yes', 'yes do it', 'approve', 'go ahead'],
-    no: ['no', 'reject', 'dont', 'stop'],
+    yes: [...YES, 'yes do it', 'approve', 'go ahead'],
+    no: [...NO, 'reject', 'dont', 'stop'],
   },
 };
 

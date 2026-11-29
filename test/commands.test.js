@@ -50,19 +50,22 @@ test('ignores commands whose switch is off, as Delete chat is at first', () => {
 });
 
 test('hears yes to Delete chat', () => {
-  for (const answer of ['Yes.', 'yes, delete it', 'Delete']) {
+  for (const answer of ['Yes.', 'Yeah', 'Yep!', 'Sure.', 'yes, delete it', 'Delete']) {
     assert.equal(answerFor('deleteChat', answer), 'yes', answer);
   }
-  for (const answer of ['no', 'yes please keep it', '']) {
+  for (const answer of ['No.', 'Nope', 'Naw']) {
+    assert.equal(answerFor('deleteChat', answer), 'no', answer);
+  }
+  for (const answer of ['yes please keep it', 'maybe', '']) {
     assert.equal(answerFor('deleteChat', answer), null, answer);
   }
 });
 
 test("hears yes or no to the agent's confirmation", () => {
-  for (const answer of ['Yes.', 'Yes, do it.', 'Approve', 'Go ahead!']) {
+  for (const answer of ['Yes.', 'Yeah', 'Yep!', 'Sure.', 'Yes, do it.', 'Approve', 'Go ahead!']) {
     assert.equal(answerFor('confirm', answer), 'yes', answer);
   }
-  for (const answer of ['No.', 'Reject', "Don't", 'Stop!']) {
+  for (const answer of ['No.', 'Nope', 'Naw', 'Reject', "Don't", 'Stop!']) {
     assert.equal(answerFor('confirm', answer), 'no', answer);
   }
   for (const answer of ['maybe', 'delete', '']) assert.equal(answerFor('confirm', answer), null, answer);
