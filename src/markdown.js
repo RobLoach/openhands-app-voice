@@ -1,12 +1,18 @@
 // Replies are Markdown, which is read out as raw text. Strip the syntax,
-// keeping a line break between lines, such as list items and headings, and
-// cut on a word boundary without splitting an emoji.
+// keeping a line break between lines, such as list items, headings and table
+// rows, whose cells are read as a list, and cut on a word boundary without
+// splitting an emoji.
 export function plainText(markdown, max = 200) {
   const text = markdown
     .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/^\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?\s*)?$/gm, ' ')
+    .replace(/^\s*\|(.*?)\|?\s*$/gm, (_, cells) => cells.split('|').map((cell) => cell.trim()).join(', '))
+    .replace(/<\/?[a-z][^>]*>/gi, ' ')
+    .replace(/\[\^[^\]]*\]:?/g, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s*([-*_])(?:\s*\1){2,}\s*$/gm, ' ')
-    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
+    .replace(/(?<!\w)(__?)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, '$2')
     .replace(/\*+|~~|`+/g, '')
     .replace(/[^\S\n]+/g, ' ')
     .replace(/\s*\n\s*/g, '\n')

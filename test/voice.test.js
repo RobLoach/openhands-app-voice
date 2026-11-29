@@ -132,6 +132,25 @@ test("reads a reply's headings and list items as separate sentences", async (t) 
   ]);
 });
 
+test("reads a reply's tables, task lists and HTML as text, not syntax", async (t) => {
+  const { page, host } = await voiceChat(t);
+  host.finalResponse = [
+    '| Name | Value |',
+    '|---|:--:|',
+    '| snake_case | __on__ |',
+    '',
+    '- [x] Done',
+    '- [ ] _Todo_[^1]',
+    '',
+    '<details><summary>More</summary>Hidden<br>text</details>',
+  ].join('\n');
+  await say(page, 'Explain');
+  await reply(page, host);
+
+  assert.deepEqual(page.utterances, ['Name, Value', 'snake_case, on', 'Done', 'Todo', 'More Hidden text']);
+  for (const sentence of page.utterances) assert.doesNotMatch(sentence, /\||---|</);
+});
+
 // A 500 character sentence, of clauses between commas.
 const LONG = `${Array.from({ length: 18 }, (_, i) => `then clause number ${i + 10} runs`).join(', ')}.`;
 
