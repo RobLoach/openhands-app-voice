@@ -2,12 +2,12 @@
 // speak a message with Canvas's mic, send it, read the agent's reply aloud,
 // and with both, listen again, and stop the mic once you stop talking.
 
-import { CHIME_MS, closeChimes, playChime, speechProblem } from './audio.js';
+import { CHIME_MS, closeChimes, playChime } from './audio.js';
 import { COMPOSER, conversationKey, MIC, openConversationId, SEND, STOP } from './canvas.js';
 import { commandFor } from './commands.js';
 import { silenceDetector } from './hands-free.js';
 import { spokenSentences } from './sentences.js';
-import { settings } from './settings.js';
+import { readingProblem, settings } from './settings.js';
 import { read, stopSpeaking, volume } from './speech.js';
 
 // A run's statuses while it goes.
@@ -263,7 +263,7 @@ export function voiceChat(host) {
   // aloud button, ends the turn.
   function speak(sentences, again) {
     const done = () => (again ? listenAgain() : end());
-    if (!sentences.length || speechProblem()) {
+    if (!sentences.length || readingProblem()) {
       done();
       return;
     }
@@ -306,7 +306,7 @@ export function voiceChat(host) {
   // this device is on.
   function onPointerDown(event) {
     if (unlocked || !chatting() || !event.target?.closest?.(MIC)) return;
-    if (speechProblem()) return;
+    if (readingProblem()) return;
     unlocked = true;
     read(['']);
   }

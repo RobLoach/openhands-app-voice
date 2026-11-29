@@ -3,8 +3,17 @@
 import { readJson, STORAGE_KEY, writeJson } from './storage.js';
 import { requestMic, speechProblem } from './audio.js';
 
+// Whether Speech server is picked, with an address.
+export const usingServer = () => settings.readWith === 'server' && !!settings.speechServer.trim();
+
+// Why nothing can be read aloud: there's no speech server picked, and the
+// browser can't.
+export const readingProblem = () => (usingServer() ? null : speechProblem());
+
 // A switch with options is a choice between them instead, starting at its
-// default, and one with voices a choice of the browser's voices, by name.
+// default, one with voices a choice of the browser's voices, by name, or the
+// speech server's, with server, and one with text a box to type in. shown()
+// says whether the settings page shows it now.
 // check() says why a switch can't work, e.g. after a permission was revoked;
 // enable(), which defaults to check(), may also ask the browser for what it
 // needs. needs lists the switches it does nothing without, and paired
@@ -17,14 +26,14 @@ export const SWITCHES = [
     group: 'Voice chat',
     label: 'Send when the mic stops',
     description: 'Send what you say once the mic stops. Say "stop", "repeat" or "new chat" instead to control the agent.',
-    check: speechProblem,
+    check: readingProblem,
   },
   {
     key: 'readReplies',
     group: 'Voice chat',
     label: 'Read replies aloud',
     description: "Read the agent's reply after a message you spoke.",
-    check: speechProblem,
+    check: readingProblem,
   },
   {
     key: 'listeningChime',
@@ -65,7 +74,27 @@ export const SWITCHES = [
     group: 'Reading aloud',
     label: 'Read aloud buttons',
     description: "Add a button to the agent's messages that reads them aloud.",
-    check: speechProblem,
+    check: readingProblem,
+  },
+  {
+    key: 'readWith',
+    group: 'Reading aloud',
+    label: 'Read with',
+    description: "Your browser's voices, or a speech server of your own, which keeps what's read on your network.",
+    options: [
+      ['browser', 'Browser'],
+      ['server', 'Speech server'],
+    ],
+    default: 'browser',
+  },
+  {
+    key: 'speechServer',
+    group: 'Reading aloud',
+    label: 'Speech server',
+    description: 'Its address, e.g. http://localhost:8880/v1, and API key, kept in this tab only.',
+    text: true,
+    default: '',
+    shown: () => settings.readWith === 'server',
   },
   {
     key: 'voice',
@@ -74,6 +103,17 @@ export const SWITCHES = [
     description: 'Online voices send what they read to Google or Microsoft.',
     voices: true,
     default: '',
+    shown: () => settings.readWith !== 'server',
+  },
+  {
+    key: 'serverVoice',
+    group: 'Reading aloud',
+    label: 'Voice',
+    description: "Which of your speech server's voices reads aloud.",
+    voices: true,
+    server: true,
+    default: '',
+    shown: () => settings.readWith === 'server',
   },
   {
     key: 'readingSpeed',
@@ -132,7 +172,7 @@ export function loadSettings() {
       const value = stored?.[item.key];
       const valid = item.options
         ? item.options.some(([option]) => option === value)
-        : typeof value === (item.voices ? 'string' : 'boolean');
+        : typeof value === (item.voices || item.text ? 'string' : 'boolean');
       return [item.key, valid ? value : DEFAULT_SETTINGS[item.key]];
     }),
   );
