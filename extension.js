@@ -79,6 +79,13 @@ async function requestMic() {
 // The settings: each feature's switch, kept in localStorage.
 
 
+// Whether Speech server is picked, with an address.
+const usingServer = () => settings.readWith === 'server' && !!settings.speechServer.trim();
+
+// Why nothing can be read aloud: there's no speech server picked, and the
+// browser can't.
+const readingProblem = () => (usingServer() ? null : speechProblem());
+
 // A switch with options is a choice between them instead, starting at its
 // default, one with voices a choice of the browser's voices, by name, or the
 // speech server's, with server, and one with text a box to type in. shown()
@@ -95,14 +102,14 @@ const SWITCHES = [
     group: 'Voice chat',
     label: 'Send when the mic stops',
     description: 'Send what you say once the mic stops. Say "stop", "repeat" or "new chat" instead to control the agent.',
-    check: speechProblem,
+    check: readingProblem,
   },
   {
     key: 'readReplies',
     group: 'Voice chat',
     label: 'Read replies aloud',
     description: "Read the agent's reply after a message you spoke.",
-    check: speechProblem,
+    check: readingProblem,
   },
   {
     key: 'listeningChime',
@@ -143,7 +150,7 @@ const SWITCHES = [
     group: 'Reading aloud',
     label: 'Read aloud buttons',
     description: "Add a button to the agent's messages that reads them aloud.",
-    check: speechProblem,
+    check: readingProblem,
   },
   {
     key: 'readWith',
@@ -4473,6 +4480,11 @@ new Set(ko);
 // from POST /v1/audio/speech, played in turn through an AudioContext.
 
 
+// How long the server may take over a sentence, or its voices, before it's
+// taken as failed, and how long the browser may take to let audio play.
+const REQUEST_TIMEOUT_MS = 12000;
+const RESUME_TIMEOUT_MS = 1000;
+
 // The server's API key, kept for this tab only, out of localStorage, as
 // Canvas keeps its Voice input key.
 const KEY_STORAGE = 'openhands-voice:speech-server-key';
@@ -4492,25 +4504,54 @@ function setServerKey(key) {
   }
 }
 
-// Whether Speech server is picked, with an address.
-const usingServer = () => settings.readWith === 'server' && !!settings.speechServer.trim();
+// Whether an address is a web one, as a key's only sent to those: one
+// without http:// or https:// would be asked of Canvas's own page instead.
+function isWebAddress(address) {
+  try {
+    return ['http:', 'https:'].includes(new URL(address).protocol);
+  } catch {
+    return false;
+  }
+}
 
 // The server's address for a path, e.g. http://localhost:8880 or
 // http://localhost:8880/v1 for /v1/audio/speech.
 const endpoint = (path) =>
   `${settings.speechServer.trim().replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/audio/${path}`;
 
-async function request(path, init = {}) {
+// Asks the server, then reads its answer with parse, giving up once it takes
+// too long or signal aborts. An error says the status the server answered.
+async function request(path, { parse, signal, ...init }) {
+  const address = settings.speechServer.trim();
+  if (!isWebAddress(address)) throw new Error(`${address} isn't an http:// or https:// address`);
   const key = serverKey();
   const headers = { ...init.headers, ...(key ? { Authorization: `Bearer ${key}` } : {}) };
-  let response;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
+  signal?.addEventListener('abort', abort);
   try {
-    response = await window.fetch(endpoint(path), { ...init, headers });
-  } catch {
-    throw new Error(`Couldn't reach ${settings.speechServer.trim()}`);
+    let response;
+    try {
+      response = await window.fetch(endpoint(path), { ...init, headers, signal: controller.signal });
+    } catch {
+      throw new Error(`Couldn't reach ${address}`);
+    }
+    if (!response.ok) {
+      throw Object.assign(new Error(`The speech server answered ${response.status}`), {
+        status: response.status,
+      });
+    }
+    return await parse(response);
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) {
+      throw new Error(`${address} took too long to answer`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
-  if (!response.ok) throw new Error(`The speech server answered ${response.status}`);
-  return response;
 }
 
 // The server's voices, by name, for the address they're from, and why it
@@ -4547,13 +4588,14 @@ const voiceNames = (body) =>
     .filter((name) => typeof name === 'string' && name);
 
 // Asks the server for its voices, once per address, or again with force,
-// e.g. as the settings page opens.
+// e.g. as the settings page opens. A failure isn't kept, so it's asked again
+// next time; one without the list, which answers 404, has none. Only one
+// that can't be reached means the browser's voices read instead.
 function loadServerVoices({ force = false } = {}) {
   if (!usingServer()) return Promise.resolve();
   const address = settings.speechServer;
   if (!force && (voicesFor === address || loading$1?.address === address)) return loading$1?.promise ?? Promise.resolve();
-  const promise = request('voices')
-    .then((response) => response.json())
+  const promise = request('voices', { parse: (response) => response.json() })
     .then(
       (body) => {
         voices$J = voiceNames(body);
@@ -4562,8 +4604,12 @@ function loadServerVoices({ force = false } = {}) {
       },
       (error) => {
         voices$J = [];
-        voicesFor = address;
-        failed(error);
+        if (error.status === 404) {
+          voicesFor = address;
+          setProblem(null);
+        } else if (!error.status) {
+          failed(error);
+        }
       },
     )
     .finally(() => {
@@ -4604,6 +4650,11 @@ function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
     onFailed(sentences);
     return () => {};
   }
+  // Aborts what's still being fetched once it's stopped.
+  const controller = new AbortController();
+  // Automatic reads with the server's first voice, so its list is asked for
+  // again if it failed.
+  const listed = name || settings.serverVoice ? Promise.resolve() : loadServerVoices();
   const fetched = new Map();
   const fetchSentence = (index) => {
     if (!fetched.has(index)) {
@@ -4620,9 +4671,9 @@ function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
-        })
-          .then((response) => response.arrayBuffer())
-          .then((data) => audio.decodeAudioData(data)),
+          signal: controller.signal,
+          parse: (response) => response.arrayBuffer(),
+        }).then((data) => audio.decodeAudioData(data)),
       );
       // Unplayed ones don't fail on their own.
       fetched.get(index).catch(() => {});
@@ -4637,6 +4688,14 @@ function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
     let buffer;
     try {
       buffer = await fetchSentence(index);
+      // A context the browser won't let play would never end a sentence.
+      if (!stopped && audio.state !== 'running') {
+        await Promise.race([
+          Promise.resolve(audio.resume?.()).catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, RESUME_TIMEOUT_MS)),
+        ]);
+        if (audio.state !== 'running') throw new Error("Your browser didn't let the speech server play");
+      }
     } catch (error) {
       if (stopped) return;
       failed(error);
@@ -4656,9 +4715,12 @@ function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
     };
     source.start();
   };
-  play(0);
+  listed.then(() => {
+    if (!stopped) play(0);
+  });
   return () => {
     stopped = true;
+    controller.abort();
     try {
       source?.stop();
     } catch {
@@ -5086,7 +5148,9 @@ const cancelSample = () => clearTimeout(sampleTimer);
 // picked, in one group, and what Automatic reads with.
 function serverChoices() {
   const voices = serverVoices();
-  const automatic = voices.length ? `The server's first voice: ${voices[0]}` : 'No voices from the server';
+  const automatic = voices.length
+    ? `The server's first voice: ${voices[0]}`
+    : "The server's default voice, as it lists none";
   return {
     groups: voices.length ? [['Speech server', voices.map((name) => ({ name, label: name, details: '' }))]] : [],
     automatic: serverProblem() ? "Your browser's voices, until the server answers" : automatic,
@@ -5235,13 +5299,21 @@ function textField(id, label, value, onSave) {
 }
 
 // The speech server's address and API key, and why it can't be used, if
-// it can't. The key stays in this tab only.
+// it can't. An address that isn't a web one isn't saved. The key stays in
+// this tab only.
 function buildServerFields(item, onChange, onKey) {
   const id = `voice-${item.key}`;
-  const [address, addressField] = textField(id, item.label, settings[item.key], (value) =>
-    onChange({ ...settings, [item.key]: value }),
-  );
-  address.type = 'url';
+  const [address, addressField] = textField(id, item.label, settings[item.key], (value) => {
+    if (value && !isWebAddress(value)) {
+      status.textContent = 'Enter the address with http:// or https://, e.g. http://localhost:8880/v1.';
+      status.hidden = false;
+      return;
+    }
+    onChange({ ...settings, [item.key]: value });
+  });
+  // Text rather than url, which keeps no caret for a redraw to put back.
+  address.inputMode = 'url';
+  address.spellcheck = false;
   address.placeholder = 'http://localhost:8880/v1';
   address.setAttribute('aria-describedby', `${id}-hint`);
   const [key, keyField] = textField(`${id}-key`, 'API key', serverKey(), (value) => {
@@ -5368,8 +5440,10 @@ function settingsPage(host, onChange) {
   let summary = null;
   // Whether the Voice list is open, kept as the page redraws.
   let voicesOpen = false;
-  // The settings before Reset, until you undo it or change one.
+  // The settings and speech server's key before Reset, until you undo it or
+  // change one.
   let beforeReset = null;
+  let keyBeforeReset = '';
 
   // The voices listed depend on Keep voice on this device, and Read with
   // and the speech server, as last drawn.
@@ -5401,6 +5475,7 @@ function settingsPage(host, onChange) {
     const status = el('span', 'text-sm text-tertiary-light', 'Every setting is back to its default.');
     status.setAttribute('role', 'status');
     const undo = textButton('voice-undo-reset', 'Undo', () => {
+      setServerKey(keyBeforeReset);
       change(beforeReset);
       render();
       reset.focus();
@@ -5420,13 +5495,16 @@ function settingsPage(host, onChange) {
 
   // Redraws the page, keeping focus where it was, e.g. on a switch just
   // turned, or on a voice, whose radios share a test id and differ by value.
-  // A sample still waiting to be read is dropped.
+  // A sample still waiting to be read is dropped. A text box keeps what's
+  // being typed in it, which is only saved once it changes.
   function render() {
     if (!list) return;
     cancelSample();
     drawn = drawnFor();
     const active = document.activeElement;
     const focused = list.contains(active) && active.dataset.testid;
+    const typing = focused && active.matches('input:not([type="radio"], [type="checkbox"])');
+    const { value, selectionStart, selectionEnd } = active ?? {};
     dependents = [];
     summary = null;
     const build = (item) => {
@@ -5472,7 +5550,12 @@ function settingsPage(host, onChange) {
     showDependents();
     if (!focused) return;
     const matches = [...list.querySelectorAll(`[data-testid="${focused}"]`)];
-    (matches.find((match) => match.value === active.value) ?? matches[0])?.focus();
+    const match = matches.find((match) => match.value === active.value) ?? matches[0];
+    match?.focus();
+    if (typing && match) {
+      match.value = value;
+      match.setSelectionRange(selectionStart, selectionEnd);
+    }
   }
 
   function mount({ container }) {
@@ -5482,6 +5565,8 @@ function settingsPage(host, onChange) {
       'flex flex-wrap items-center gap-3',
       textButton('voice-reset-settings', 'Reset settings', () => {
         const before = settings;
+        keyBeforeReset = serverKey();
+        setServerKey('');
         change(null);
         beforeReset = before;
         render();
@@ -6005,7 +6090,7 @@ function voiceChat(host) {
   // aloud button, ends the turn.
   function speak(sentences, again) {
     const done = () => (again ? listenAgain() : end());
-    if (!sentences.length || speechProblem()) {
+    if (!sentences.length || readingProblem()) {
       done();
       return;
     }
@@ -6048,7 +6133,7 @@ function voiceChat(host) {
   // this device is on.
   function onPointerDown(event) {
     if (unlocked || !chatting() || !event.target?.closest?.(MIC)) return;
-    if (speechProblem()) return;
+    if (readingProblem()) return;
     unlocked = true;
     read(['']);
   }

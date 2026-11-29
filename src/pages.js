@@ -9,6 +9,7 @@ import { recognitionStatus } from './recognition.js';
 import { canvasProblems } from './compat.js';
 import { automaticDetails, loadVoices, previewVoice, unlistedVoice, voiceGroups } from './speech.js';
 import {
+  isWebAddress,
   loadServerVoices,
   serverKey,
   serverProblem,
@@ -84,7 +85,9 @@ const cancelSample = () => clearTimeout(sampleTimer);
 // picked, in one group, and what Automatic reads with.
 function serverChoices() {
   const voices = serverVoices();
-  const automatic = voices.length ? `The server's first voice: ${voices[0]}` : 'No voices from the server';
+  const automatic = voices.length
+    ? `The server's first voice: ${voices[0]}`
+    : "The server's default voice, as it lists none";
   return {
     groups: voices.length ? [['Speech server', voices.map((name) => ({ name, label: name, details: '' }))]] : [],
     automatic: serverProblem() ? "Your browser's voices, until the server answers" : automatic,
@@ -233,13 +236,21 @@ function textField(id, label, value, onSave) {
 }
 
 // The speech server's address and API key, and why it can't be used, if
-// it can't. The key stays in this tab only.
+// it can't. An address that isn't a web one isn't saved. The key stays in
+// this tab only.
 function buildServerFields(item, onChange, onKey) {
   const id = `voice-${item.key}`;
-  const [address, addressField] = textField(id, item.label, settings[item.key], (value) =>
-    onChange({ ...settings, [item.key]: value }),
-  );
-  address.type = 'url';
+  const [address, addressField] = textField(id, item.label, settings[item.key], (value) => {
+    if (value && !isWebAddress(value)) {
+      status.textContent = 'Enter the address with http:// or https://, e.g. http://localhost:8880/v1.';
+      status.hidden = false;
+      return;
+    }
+    onChange({ ...settings, [item.key]: value });
+  });
+  // Text rather than url, which keeps no caret for a redraw to put back.
+  address.inputMode = 'url';
+  address.spellcheck = false;
   address.placeholder = 'http://localhost:8880/v1';
   address.setAttribute('aria-describedby', `${id}-hint`);
   const [key, keyField] = textField(`${id}-key`, 'API key', serverKey(), (value) => {
@@ -366,8 +377,10 @@ export function settingsPage(host, onChange) {
   let summary = null;
   // Whether the Voice list is open, kept as the page redraws.
   let voicesOpen = false;
-  // The settings before Reset, until you undo it or change one.
+  // The settings and speech server's key before Reset, until you undo it or
+  // change one.
   let beforeReset = null;
+  let keyBeforeReset = '';
 
   // The voices listed depend on Keep voice on this device, and Read with
   // and the speech server, as last drawn.
@@ -399,6 +412,7 @@ export function settingsPage(host, onChange) {
     const status = el('span', 'text-sm text-tertiary-light', 'Every setting is back to its default.');
     status.setAttribute('role', 'status');
     const undo = textButton('voice-undo-reset', 'Undo', () => {
+      setServerKey(keyBeforeReset);
       change(beforeReset);
       render();
       reset.focus();
@@ -418,13 +432,16 @@ export function settingsPage(host, onChange) {
 
   // Redraws the page, keeping focus where it was, e.g. on a switch just
   // turned, or on a voice, whose radios share a test id and differ by value.
-  // A sample still waiting to be read is dropped.
+  // A sample still waiting to be read is dropped. A text box keeps what's
+  // being typed in it, which is only saved once it changes.
   function render() {
     if (!list) return;
     cancelSample();
     drawn = drawnFor();
     const active = document.activeElement;
     const focused = list.contains(active) && active.dataset.testid;
+    const typing = focused && active.matches('input:not([type="radio"], [type="checkbox"])');
+    const { value, selectionStart, selectionEnd } = active ?? {};
     dependents = [];
     summary = null;
     const build = (item) => {
@@ -470,7 +487,12 @@ export function settingsPage(host, onChange) {
     showDependents();
     if (!focused) return;
     const matches = [...list.querySelectorAll(`[data-testid="${focused}"]`)];
-    (matches.find((match) => match.value === active.value) ?? matches[0])?.focus();
+    const match = matches.find((match) => match.value === active.value) ?? matches[0];
+    match?.focus();
+    if (typing && match) {
+      match.value = value;
+      match.setSelectionRange(selectionStart, selectionEnd);
+    }
   }
 
   function mount({ container }) {
@@ -480,6 +502,8 @@ export function settingsPage(host, onChange) {
       'flex flex-wrap items-center gap-3',
       textButton('voice-reset-settings', 'Reset settings', () => {
         const before = settings;
+        keyBeforeReset = serverKey();
+        setServerKey('');
         change(null);
         beforeReset = before;
         render();

@@ -29,8 +29,8 @@ With both Send when the mic stops and Read replies aloud on, it's a voice conver
 | Name | What it does |
 | :-- | :-- |
 | **Read aloud buttons** | Adds a button beside the copy button on the agent's messages that reads the message aloud, or stops reading it. <kbd>Esc</kbd> stops it too. |
-| **Read with** | **Browser**, the default, reads aloud with your browser's voices. **Speech server** reads with a [speech server](#speech-server) of your own instead, such as [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), for natural voices that keep what's read on your network. Its address and API key, if it has one, go underneath; the key is kept for the tab only, in `sessionStorage`. When the server can't be reached, or fails, your browser's voices read instead, and the settings page says why. |
-| **Voice** | With **Speech server**, which of the server's voices reads aloud, from its list. Otherwise, which of your browser's English voices reads aloud. **Automatic** picks the best one for your region, as [Readium Speech](https://github.com/readium/speech) rates them. The list groups them by region, best first, with each one's quality and whether it sends what it reads online underneath, hides novelty voices, and reads a sample in each voice you pick, which **Preview** plays again. The settings page shows the voice picked, with the list folded under **Change voice**. |
+| **Read with** | **Browser**, the default, reads aloud with your browser's voices. **Speech server** reads with a [speech server](#speech-server) of your own instead, such as [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), for natural voices that keep what's read on your network. Its address, starting with `http://` or `https://`, and API key, if it has one, go underneath; the key is kept for the tab only, in `sessionStorage`. When the server can't be reached, fails or takes over 12 seconds for a sentence, your browser's voices read the rest instead, and the settings page says why. Read replies aloud and Read aloud buttons work with the server alone, in browsers that can't read aloud themselves. |
+| **Voice** | With **Speech server**, which of the server's voices reads aloud, from its list; **Automatic** reads with its first, or its default when it has no list. Otherwise, which of your browser's English voices reads aloud. **Automatic** picks the best one for your region, as [Readium Speech](https://github.com/readium/speech) rates them. The list groups them by region, best first, with each one's quality and whether it sends what it reads online underneath, hides novelty voices, and reads a sample in each voice you pick, which **Preview** plays again. The settings page shows the voice picked, with the list folded under **Change voice**. |
 | **Reading speed** | How fast replies and messages are read, from 0.75× to 2×. |
 | **Volume** | How loud replies, messages and the listening chime are, from 25% to 100% of your device's volume. |
 
@@ -58,36 +58,28 @@ Send when the mic stops and Read replies aloud use Canvas's own mic. Without a *
 
 ### Speech server
 
-**Read with** > **Speech server** works with servers that have OpenAI's speech API: `POST /v1/audio/speech` to read each sentence, and `GET /v1/audio/voices` to list voices, as [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) does. It can run beside a Whisper server for **Voice input**, with Docker:
+**Read with** > **Speech server** works with servers that have OpenAI's speech API: `POST /v1/audio/speech` to read each sentence, and `GET /v1/audio/voices`, if it has it, to list voices, as [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) does. It can run beside a Whisper server for **Voice input**, with Docker:
 
 ```yaml
 # compose.yaml
 services:
   kokoro:
     image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
-  caddy:
-    image: caddy:2
     ports:
       - "8880:8880"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
 ```
 
-Canvas runs in your browser, which only lets it ask another address for speech when that answers with CORS headers, so a reverse proxy such as [Caddy](https://caddyserver.com/) adds them:
+Run `docker compose up -d`, then enter `http://localhost:8880/v1` as the **Speech server** under **Customize > Voice**. Canvas runs in your browser, which only lets it ask another address for speech when that answers with CORS headers, which Kokoro-FastAPI already sends, letting any site use it, so it needs no proxy for them.
+
+Browsers block an `http://` server from an `https://` Canvas, unless it's on `localhost`, so serve it over HTTPS then, e.g. with a reverse proxy such as [Caddy](https://caddyserver.com/) in place of the `ports` above. To only let Canvas use it, set Canvas's address with `>`, which waits for Kokoro-FastAPI's response and replaces its `*`, rather than leaving two headers, which browsers refuse:
 
 ```
 # Caddyfile
-:8880 {
-	header Access-Control-Allow-Origin "*"
-	header Access-Control-Allow-Headers "Authorization, Content-Type"
-	header Access-Control-Allow-Methods "GET, POST, OPTIONS"
-	@preflight method OPTIONS
-	respond @preflight 204
+tts.example.com {
+	header >Access-Control-Allow-Origin "https://canvas.example.com"
 	reverse_proxy kokoro:8880
 }
 ```
-
-Run `docker compose up -d`, then enter `http://localhost:8880/v1` as the **Speech server** under **Customize > Voice**. Swap `*` for Canvas's address to only let Canvas use it. Browsers block an `http://` server from an `https://` Canvas, unless it's on `localhost`, so serve it over HTTPS then.
 
 ## Development
 

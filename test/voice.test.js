@@ -784,3 +784,40 @@ test("reads replies with the browser's voices when the speech server can't be re
   await page.finishSpeaking();
   assert.equal(listening(page), true);
 });
+
+test("reads the rest of a reply with the browser's voices when the server fails partway, then listens again", async (t) => {
+  const { page, host } = await voiceChat(t, { voiceChat: true, ...SERVER });
+  page.server.failing = ['All tests pass.'];
+  await say(page, 'Run the tests');
+  await reply(page, host);
+  assert.deepEqual(page.played.map(({ input }) => input), ['Done.']);
+  assert.deepEqual(page.utterances, []);
+
+  await page.finishPlaying();
+  assert.deepEqual(page.utterances, ['All tests pass.']);
+  assert.equal(listening(page), false);
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+});
+
+test("reads replies with the server in browsers that can't read aloud, then listens again", async (t) => {
+  const { page, host } = await voiceChat(t, { voiceChat: true, ...SERVER }, []);
+  delete page.window.speechSynthesis;
+  await say(page, 'Run the tests');
+  await reply(page, host);
+  assert.deepEqual(page.played.map(({ input }) => input), ['Done.']);
+  await page.finishPlaying();
+  await page.finishPlaying();
+  assert.equal(listening(page), true);
+});
+
+test("listens again when the server fails in a browser that can't read aloud", async (t) => {
+  const { page, host } = await voiceChat(t, { voiceChat: true, ...SERVER }, []);
+  delete page.window.speechSynthesis;
+  page.server.status = 500;
+  await say(page, 'Run the tests');
+  await reply(page, host);
+
+  assert.deepEqual(page.played, []);
+  assert.equal(listening(page), true);
+});
