@@ -83,42 +83,28 @@ async function requestMic() {
 // default, and one with voices a choice of the browser's voices, by name.
 // check() says why a switch can't work, e.g. after a permission was revoked;
 // enable(), which defaults to check(), may also ask the browser for what it
-// needs. needs lists the switches it does nothing without, and paired
-// choices share a row. The settings page lists them under their group, in
-// this order.
-const SWITCH_GROUPS = ['Voice chat', 'Mic', 'Reading aloud', 'Privacy'];
+// needs. needs lists the switches it does nothing without, paired choices
+// share a row, and a wide one has a row to itself. The settings page lists
+// them under their group, in this order, two to a row on wide screens.
+const SWITCH_GROUPS = ['Voice input', 'Voice output'];
 const SWITCHES = [
   {
-    key: 'autoSend',
-    group: 'Voice chat',
-    label: 'Send when the mic stops',
-    description: 'Send what you say once the mic stops. Say "stop", "repeat" or "new chat" instead to control the agent.',
-    check: speechProblem,
-  },
-  {
-    key: 'readReplies',
-    group: 'Voice chat',
-    label: 'Read replies aloud',
-    description: "Read the agent's reply after a message you spoke.",
-    check: speechProblem,
-  },
-  {
-    key: 'listeningChime',
-    group: 'Voice chat',
-    label: 'Listening chime',
-    description: 'Chime when Canvas listens again, so you know when to talk.',
-    needs: ['autoSend', 'readReplies'],
+    key: 'keyboardShortcut',
+    group: 'Voice input',
+    wide: true,
+    label: 'Keyboard shortcut',
+    description: "Alt+V starts or stops Canvas's mic, from the message box too.",
   },
   {
     key: 'handsFree',
-    group: 'Mic',
+    group: 'Voice input',
     label: 'Hands-free',
     description: 'Stop the mic once you stop talking.',
     enable: requestMic,
   },
   {
     key: 'pauseBeforeSending',
-    group: 'Mic',
+    group: 'Voice input',
     label: 'Pause before sending',
     description: 'How long Hands-free waits after you stop talking.',
     needs: ['handsFree'],
@@ -131,21 +117,37 @@ const SWITCHES = [
     default: 'medium',
   },
   {
-    key: 'keyboardShortcut',
-    group: 'Mic',
-    label: 'Keyboard shortcut',
-    description: "Alt+V starts or stops Canvas's mic, from the message box too.",
+    key: 'autoSend',
+    group: 'Voice input',
+    label: 'Send when the mic stops',
+    description: 'Send what you say once the mic stops. Say "stop", "repeat" or "new chat" instead to control the agent.',
+    check: speechProblem,
+  },
+  {
+    key: 'listeningChime',
+    group: 'Voice input',
+    label: 'Listening chime',
+    description: 'Chime when Canvas listens again, so you know when to talk.',
+    needs: ['autoSend', 'readReplies'],
+  },
+  {
+    key: 'readReplies',
+    group: 'Voice output',
+    label: 'Read replies aloud',
+    description: "Read the agent's reply after a message you spoke.",
+    check: speechProblem,
   },
   {
     key: 'readAloud',
-    group: 'Reading aloud',
+    group: 'Voice output',
     label: 'Read aloud buttons',
     description: "Add a button to the agent's messages that reads them aloud.",
     check: speechProblem,
   },
   {
     key: 'voice',
-    group: 'Reading aloud',
+    group: 'Voice output',
+    wide: true,
     label: 'Voice',
     description: 'Online voices send what they read to Google or Microsoft.',
     voices: true,
@@ -153,7 +155,7 @@ const SWITCHES = [
   },
   {
     key: 'readingSpeed',
-    group: 'Reading aloud',
+    group: 'Voice output',
     label: 'Reading speed',
     description: 'How fast replies and messages are read.',
     paired: true,
@@ -170,7 +172,7 @@ const SWITCHES = [
   },
   {
     key: 'volume',
-    group: 'Reading aloud',
+    group: 'Voice output',
     label: 'Volume',
     description: "Of replies, messages and the chime, as part of your device's.",
     paired: true,
@@ -185,7 +187,8 @@ const SWITCHES = [
   },
   {
     key: 'onDeviceOnly',
-    group: 'Privacy',
+    group: 'Voice output',
+    wide: true,
     label: 'Keep voice on this device',
     description: 'Only read aloud and recognise what you say on this device, so neither goes to Google or Microsoft.',
     default: true,
@@ -4829,12 +4832,12 @@ function pickedVoice(name) {
 }
 
 // The voice picked, with a button reading a sample in it, above the
-// browser's voices as a list to pick from, which opens on demand: each with
-// its quality and whether it's online underneath, under their region, with
-// Automatic first and a saved voice this device doesn't have kept as it is.
-// Picking one saves it at once and, once you've settled on it, reads a
-// sample in it.
-function buildVoiceChoice(item, onChange, { open, onToggle }) {
+// browser's voices as a list to pick from: each with its quality and whether
+// it's online underneath, under their region, with Automatic first and a
+// saved voice this device doesn't have kept as it is. Picking one saves it
+// at once and, once you've settled on it, reads a sample in it. reveal()
+// scrolls the list to the voice picked, once it's on the page.
+function buildVoiceChoice(item, onChange) {
   const id = `voice-${item.key}`;
   const options = [];
   const option = (value, label, details) => {
@@ -4875,7 +4878,7 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
   // Long lists scroll, as voices can number in the dozens.
   const box = el(
     'div',
-    'flex min-w-0 flex-col rounded-lg border border-border bg-base-secondary p-1',
+    'relative flex min-w-0 flex-col rounded-lg border border-border bg-base-secondary p-1',
     option('', 'Automatic', automaticDetails()),
     ...(settings.voice && !known ? [unlisted(settings.voice)] : []),
     ...groups.map(([title, voices]) =>
@@ -4884,7 +4887,7 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
   );
   box.style.maxHeight = '22rem';
   box.style.overflowY = 'auto';
-  const list = el('fieldset', 'flex min-w-0 flex-col gap-2', el('legend', 'sr-only', item.label), box);
+  const list = el('fieldset', 'flex min-w-0 flex-col gap-2 pt-1', el('legend', 'sr-only', item.label), box);
   list.dataset.testid = `${id}-list`;
   list.setAttribute('aria-describedby', `${id}-hint`);
   const picked = () => options.find((input) => input.checked)?.value ?? settings.voice;
@@ -4907,16 +4910,6 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
     sampleTimer = setTimeout(() => previewVoice(picked()), SAMPLE_DELAY_MS);
   });
 
-  const summary = el('summary', `w-fit cursor-pointer list-none rounded-sm text-sm underline ${FOCUS_RING}`);
-  summary.dataset.testid = `${id}-change`;
-  const more = el('details', 'flex min-w-0 flex-col gap-2 pt-1', summary, list);
-  const label = () => (summary.textContent = more.open ? 'Hide voices' : 'Change voice');
-  more.open = open;
-  label();
-  more.addEventListener('toggle', () => {
-    label();
-    onToggle(more.open);
-  });
   const hint = el('p', HINT_CLASS, item.description);
   hint.id = `${id}-hint`;
   const preview = textButton('voice-preview', 'Preview', () => previewVoice(picked()));
@@ -4924,7 +4917,7 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
   const problem = speechProblem();
   if (problem) {
     list.disabled = true;
-    more.hidden = true;
+    list.hidden = true;
     preview.hidden = true;
     hint.textContent = problem;
   }
@@ -4938,9 +4931,13 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
       preview,
     ),
     hint,
-    more,
+    list,
   );
-  return { row };
+  const reveal = () => {
+    const chosen = options.find((input) => input.checked)?.closest('label');
+    if (chosen) box.scrollTop = chosen.offsetTop - (box.clientHeight - chosen.offsetHeight) / 2;
+  };
+  return { row, reveal };
 }
 
 // A switch with its label beside it, and its hint under the label's text.
@@ -4995,16 +4992,6 @@ function showNeeds({ item, control, hint }) {
   if (hint.textContent !== text) hint.textContent = text;
 }
 
-// What Send when the mic stops and Read replies aloud do together.
-function voiceChatSummary() {
-  if (settings.autoSend && settings.readReplies) {
-    return 'Speak, and Canvas sends it, reads the reply aloud, then listens again.';
-  }
-  if (settings.autoSend) return 'Speak, and Canvas sends it.';
-  if (settings.readReplies) return 'Speak, check it and send it yourself, then hear the reply.';
-  return '';
-}
-
 // What happens to what you say to Canvas's mic while Keep voice on this
 // device is on, found out after it's drawn, with a button to download the
 // language when the browser can recognise it on this device once it has.
@@ -5054,12 +5041,10 @@ function canvasWarning() {
 function settingsPage(host, onChange) {
   let list = null;
   let actions = null;
-  // The settings greyed out while a switch they need is off, and what Send
-  // when the mic stops and Read replies aloud do together.
+  // The settings greyed out while a switch they need is off, and the Voice
+  // list's way to scroll to the voice picked.
   let dependents = [];
-  let summary = null;
-  // Whether the Voice list is open, kept as the page redraws.
-  let voicesOpen = false;
+  let reveal = null;
   // The settings before Reset, until you undo it or change one.
   let beforeReset = null;
 
@@ -5090,14 +5075,7 @@ function settingsPage(host, onChange) {
     actions.replaceChildren(reset, status, undo);
   }
 
-  function showDependents() {
-    dependents.forEach(showNeeds);
-    if (!summary) return;
-    // Under the group's heading, only when there's something to say.
-    summary.text.textContent = voiceChatSummary();
-    if (!summary.text.textContent) summary.text.remove();
-    else if (!summary.text.isConnected) summary.heading.after(summary.text);
-  }
+  const showDependents = () => dependents.forEach(showNeeds);
 
   // Redraws the page, keeping focus where it was, e.g. on a switch just
   // turned, or on a voice, whose radios share a test id and differ by value.
@@ -5109,11 +5087,9 @@ function settingsPage(host, onChange) {
     const active = document.activeElement;
     const focused = list.contains(active) && active.dataset.testid;
     dependents = [];
-    summary = null;
+    reveal = null;
     const build = (item) => {
-      if (item.voices) {
-        return buildVoiceChoice(item, change, { open: voicesOpen, onToggle: (open) => (voicesOpen = open) });
-      }
+      if (item.voices) return ({ reveal } = buildVoiceChoice(item, change));
       const built = (item.options ? buildChoice : buildSwitch)(item, change);
       if (item.needs) dependents.push({ item, ...built });
       return built;
@@ -5124,8 +5100,8 @@ function settingsPage(host, onChange) {
       for (const item of SWITCHES.filter((each) => each.group === group)) {
         const { row } = build(item);
         if (!item.paired) {
-          // Each in a cell, as Canvas's are, the Voice list across both.
-          rows.push(el('div', item.voices ? 'min-w-0 xl:col-span-2' : 'min-w-0', row));
+          // Each in a cell, as Canvas's are, a wide one across both.
+          rows.push(el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row));
           pair = null;
         } else if (pair) {
           pair.append(row);
@@ -5138,14 +5114,10 @@ function settingsPage(host, onChange) {
         }
       }
       const heading = el('h3', 'text-lg font-medium', group);
-      const section = el('section', 'flex min-w-0 flex-col gap-4', heading, el('div', GRID_CLASS, ...rows));
-      if (group === 'Voice chat') {
-        summary = { heading, text: el('p', 'text-sm leading-5 text-tertiary-light') };
-        summary.text.dataset.testid = 'voice-chat-summary';
-      }
-      return section;
+      return el('section', 'flex min-w-0 flex-col gap-4', heading, el('div', GRID_CLASS, ...rows));
     });
     list.replaceChildren(...canvasWarning(), ...sections);
+    reveal?.();
     showDependents();
     if (!focused) return;
     const matches = [...list.querySelectorAll(`[data-testid="${focused}"]`)];
@@ -5186,6 +5158,7 @@ function settingsPage(host, onChange) {
     actions = mine;
     render();
     container.append(root);
+    reveal?.();
     loadVoices().then(() => {
       if (list === own) render();
     });

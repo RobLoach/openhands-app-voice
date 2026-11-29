@@ -1,6 +1,6 @@
 // The settings page and the switches it shows.
 
-import { el, FOCUS_RING, HAS_FOCUS_RING, textButton } from './dom.js';
+import { el, HAS_FOCUS_RING, textButton } from './dom.js';
 import { customizeLayout } from './customize.js';
 import { STORAGE_KEY } from './storage.js';
 import { settings, SWITCH_GROUPS, SWITCHES } from './settings.js';
@@ -89,12 +89,12 @@ function pickedVoice(name) {
 }
 
 // The voice picked, with a button reading a sample in it, above the
-// browser's voices as a list to pick from, which opens on demand: each with
-// its quality and whether it's online underneath, under their region, with
-// Automatic first and a saved voice this device doesn't have kept as it is.
-// Picking one saves it at once and, once you've settled on it, reads a
-// sample in it.
-function buildVoiceChoice(item, onChange, { open, onToggle }) {
+// browser's voices as a list to pick from: each with its quality and whether
+// it's online underneath, under their region, with Automatic first and a
+// saved voice this device doesn't have kept as it is. Picking one saves it
+// at once and, once you've settled on it, reads a sample in it. reveal()
+// scrolls the list to the voice picked, once it's on the page.
+function buildVoiceChoice(item, onChange) {
   const id = `voice-${item.key}`;
   const options = [];
   const option = (value, label, details) => {
@@ -135,7 +135,7 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
   // Long lists scroll, as voices can number in the dozens.
   const box = el(
     'div',
-    'flex min-w-0 flex-col rounded-lg border border-border bg-base-secondary p-1',
+    'relative flex min-w-0 flex-col rounded-lg border border-border bg-base-secondary p-1',
     option('', 'Automatic', automaticDetails()),
     ...(settings.voice && !known ? [unlisted(settings.voice)] : []),
     ...groups.map(([title, voices]) =>
@@ -144,7 +144,7 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
   );
   box.style.maxHeight = '22rem';
   box.style.overflowY = 'auto';
-  const list = el('fieldset', 'flex min-w-0 flex-col gap-2', el('legend', 'sr-only', item.label), box);
+  const list = el('fieldset', 'flex min-w-0 flex-col gap-2 pt-1', el('legend', 'sr-only', item.label), box);
   list.dataset.testid = `${id}-list`;
   list.setAttribute('aria-describedby', `${id}-hint`);
   const picked = () => options.find((input) => input.checked)?.value ?? settings.voice;
@@ -167,16 +167,6 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
     sampleTimer = setTimeout(() => previewVoice(picked()), SAMPLE_DELAY_MS);
   });
 
-  const summary = el('summary', `w-fit cursor-pointer list-none rounded-sm text-sm underline ${FOCUS_RING}`);
-  summary.dataset.testid = `${id}-change`;
-  const more = el('details', 'flex min-w-0 flex-col gap-2 pt-1', summary, list);
-  const label = () => (summary.textContent = more.open ? 'Hide voices' : 'Change voice');
-  more.open = open;
-  label();
-  more.addEventListener('toggle', () => {
-    label();
-    onToggle(more.open);
-  });
   const hint = el('p', HINT_CLASS, item.description);
   hint.id = `${id}-hint`;
   const preview = textButton('voice-preview', 'Preview', () => previewVoice(picked()));
@@ -184,7 +174,7 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
   const problem = speechProblem();
   if (problem) {
     list.disabled = true;
-    more.hidden = true;
+    list.hidden = true;
     preview.hidden = true;
     hint.textContent = problem;
   }
@@ -198,9 +188,13 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
       preview,
     ),
     hint,
-    more,
+    list,
   );
-  return { row };
+  const reveal = () => {
+    const chosen = options.find((input) => input.checked)?.closest('label');
+    if (chosen) box.scrollTop = chosen.offsetTop - (box.clientHeight - chosen.offsetHeight) / 2;
+  };
+  return { row, reveal };
 }
 
 // A switch with its label beside it, and its hint under the label's text.
@@ -255,16 +249,6 @@ function showNeeds({ item, control, hint }) {
   if (hint.textContent !== text) hint.textContent = text;
 }
 
-// What Send when the mic stops and Read replies aloud do together.
-function voiceChatSummary() {
-  if (settings.autoSend && settings.readReplies) {
-    return 'Speak, and Canvas sends it, reads the reply aloud, then listens again.';
-  }
-  if (settings.autoSend) return 'Speak, and Canvas sends it.';
-  if (settings.readReplies) return 'Speak, check it and send it yourself, then hear the reply.';
-  return '';
-}
-
 // What happens to what you say to Canvas's mic while Keep voice on this
 // device is on, found out after it's drawn, with a button to download the
 // language when the browser can recognise it on this device once it has.
@@ -314,12 +298,10 @@ function canvasWarning() {
 export function settingsPage(host, onChange) {
   let list = null;
   let actions = null;
-  // The settings greyed out while a switch they need is off, and what Send
-  // when the mic stops and Read replies aloud do together.
+  // The settings greyed out while a switch they need is off, and the Voice
+  // list's way to scroll to the voice picked.
   let dependents = [];
-  let summary = null;
-  // Whether the Voice list is open, kept as the page redraws.
-  let voicesOpen = false;
+  let reveal = null;
   // The settings before Reset, until you undo it or change one.
   let beforeReset = null;
 
@@ -350,14 +332,7 @@ export function settingsPage(host, onChange) {
     actions.replaceChildren(reset, status, undo);
   }
 
-  function showDependents() {
-    dependents.forEach(showNeeds);
-    if (!summary) return;
-    // Under the group's heading, only when there's something to say.
-    summary.text.textContent = voiceChatSummary();
-    if (!summary.text.textContent) summary.text.remove();
-    else if (!summary.text.isConnected) summary.heading.after(summary.text);
-  }
+  const showDependents = () => dependents.forEach(showNeeds);
 
   // Redraws the page, keeping focus where it was, e.g. on a switch just
   // turned, or on a voice, whose radios share a test id and differ by value.
@@ -369,11 +344,9 @@ export function settingsPage(host, onChange) {
     const active = document.activeElement;
     const focused = list.contains(active) && active.dataset.testid;
     dependents = [];
-    summary = null;
+    reveal = null;
     const build = (item) => {
-      if (item.voices) {
-        return buildVoiceChoice(item, change, { open: voicesOpen, onToggle: (open) => (voicesOpen = open) });
-      }
+      if (item.voices) return ({ reveal } = buildVoiceChoice(item, change));
       const built = (item.options ? buildChoice : buildSwitch)(item, change);
       if (item.needs) dependents.push({ item, ...built });
       return built;
@@ -384,8 +357,8 @@ export function settingsPage(host, onChange) {
       for (const item of SWITCHES.filter((each) => each.group === group)) {
         const { row } = build(item);
         if (!item.paired) {
-          // Each in a cell, as Canvas's are, the Voice list across both.
-          rows.push(el('div', item.voices ? 'min-w-0 xl:col-span-2' : 'min-w-0', row));
+          // Each in a cell, as Canvas's are, a wide one across both.
+          rows.push(el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row));
           pair = null;
         } else if (pair) {
           pair.append(row);
@@ -398,14 +371,10 @@ export function settingsPage(host, onChange) {
         }
       }
       const heading = el('h3', 'text-lg font-medium', group);
-      const section = el('section', 'flex min-w-0 flex-col gap-4', heading, el('div', GRID_CLASS, ...rows));
-      if (group === 'Voice chat') {
-        summary = { heading, text: el('p', 'text-sm leading-5 text-tertiary-light') };
-        summary.text.dataset.testid = 'voice-chat-summary';
-      }
-      return section;
+      return el('section', 'flex min-w-0 flex-col gap-4', heading, el('div', GRID_CLASS, ...rows));
     });
     list.replaceChildren(...canvasWarning(), ...sections);
+    reveal?.();
     showDependents();
     if (!focused) return;
     const matches = [...list.querySelectorAll(`[data-testid="${focused}"]`)];
@@ -446,6 +415,7 @@ export function settingsPage(host, onChange) {
     actions = mine;
     render();
     container.append(root);
+    reveal?.();
     loadVoices().then(() => {
       if (list === own) render();
     });

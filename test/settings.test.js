@@ -13,8 +13,6 @@ test('lists every switch under its group, off at first but one', async (t) => {
   const page = setupPage(t, { url: SETTINGS_URL });
   await openSettings(page);
 
-  const headings = [...page.document.querySelectorAll('h3')].map((h) => h.textContent);
-  assert.deepEqual(headings, ['Voice chat', 'Mic', 'Reading aloud', 'Privacy']);
   for (const key of SWITCH_KEYS) {
     assert.equal(switchFor(page, key).checked, false, key);
     assert.ok(page.document.getElementById(`voice-${key}-hint`).textContent, key);
@@ -26,6 +24,28 @@ test('lists every switch under its group, off at first but one', async (t) => {
 const hint = (page, key) => page.document.getElementById(`voice-${key}-hint`).textContent;
 const pauseSelect = (page) =>
   page.document.querySelector('[data-testid="voice-pauseBeforeSending-select"]');
+
+test('lists Voice input, then Voice output, each with its settings in order', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  await openSettings(page);
+
+  const sections = [...page.document.querySelectorAll('section')].map((section) => [
+    section.querySelector('h3').textContent,
+    [...section.querySelectorAll('[id^="voice-"][id$="-hint"]')].map((hint) => hint.id.slice(6, -5)),
+  ]);
+  assert.deepEqual(sections, [
+    ['Voice input', ['keyboardShortcut', 'handsFree', 'pauseBeforeSending', 'autoSend', 'listeningChime']],
+    ['Voice output', ['readReplies', 'readAloud', 'voice', 'readingSpeed', 'volume', 'onDeviceOnly']],
+  ]);
+  // Two to a row on wide screens, a wide one with a row to itself.
+  const cell = (key) => page.document.getElementById(`voice-${key}-hint`).closest('section > .grid > div');
+  for (const key of ['keyboardShortcut', 'voice', 'onDeviceOnly']) {
+    assert.ok(cell(key).classList.contains('xl:col-span-2'), key);
+  }
+  for (const key of ['handsFree', 'pauseBeforeSending', 'autoSend', 'listeningChime', 'readReplies', 'readAloud']) {
+    assert.equal(cell(key).classList.contains('xl:col-span-2'), false, key);
+  }
+});
 
 test('offers Pause before sending under Hands-free, Medium at first', async (t) => {
   const page = setupPage(t, { url: SETTINGS_URL, settings: { handsFree: true } });
@@ -98,26 +118,6 @@ test('greys out a setting until the switches it needs are on', async (t) => {
     false,
   );
   assert.equal(hint(page, 'listeningChime'), 'Chime when Canvas listens again, so you know when to talk.');
-});
-
-test('says what Send when the mic stops and Read replies aloud do together', async (t) => {
-  const page = setupPage(t, { url: SETTINGS_URL });
-  await openSettings(page);
-  const summary = () => page.document.querySelector('[data-testid="voice-chat-summary"]');
-  assert.equal(summary(), null);
-
-  switchFor(page, 'autoSend').click();
-  await flush();
-  assert.equal(summary().textContent, 'Speak, and Canvas sends it.');
-  switchFor(page, 'readReplies').click();
-  await flush();
-  assert.equal(summary().textContent, 'Speak, and Canvas sends it, reads the reply aloud, then listens again.');
-  switchFor(page, 'autoSend').click();
-  await flush();
-  assert.equal(summary().textContent, 'Speak, check it and send it yourself, then hear the reply.');
-  switchFor(page, 'readReplies').click();
-  await flush();
-  assert.equal(summary(), null);
 });
 
 test('Undo puts back the settings Reset settings cleared', async (t) => {

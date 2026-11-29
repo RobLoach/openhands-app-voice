@@ -7,42 +7,28 @@ import { requestMic, speechProblem } from './audio.js';
 // default, and one with voices a choice of the browser's voices, by name.
 // check() says why a switch can't work, e.g. after a permission was revoked;
 // enable(), which defaults to check(), may also ask the browser for what it
-// needs. needs lists the switches it does nothing without, and paired
-// choices share a row. The settings page lists them under their group, in
-// this order.
-export const SWITCH_GROUPS = ['Voice chat', 'Mic', 'Reading aloud', 'Privacy'];
+// needs. needs lists the switches it does nothing without, paired choices
+// share a row, and a wide one has a row to itself. The settings page lists
+// them under their group, in this order, two to a row on wide screens.
+export const SWITCH_GROUPS = ['Voice input', 'Voice output'];
 export const SWITCHES = [
   {
-    key: 'autoSend',
-    group: 'Voice chat',
-    label: 'Send when the mic stops',
-    description: 'Send what you say once the mic stops. Say "stop", "repeat" or "new chat" instead to control the agent.',
-    check: speechProblem,
-  },
-  {
-    key: 'readReplies',
-    group: 'Voice chat',
-    label: 'Read replies aloud',
-    description: "Read the agent's reply after a message you spoke.",
-    check: speechProblem,
-  },
-  {
-    key: 'listeningChime',
-    group: 'Voice chat',
-    label: 'Listening chime',
-    description: 'Chime when Canvas listens again, so you know when to talk.',
-    needs: ['autoSend', 'readReplies'],
+    key: 'keyboardShortcut',
+    group: 'Voice input',
+    wide: true,
+    label: 'Keyboard shortcut',
+    description: "Alt+V starts or stops Canvas's mic, from the message box too.",
   },
   {
     key: 'handsFree',
-    group: 'Mic',
+    group: 'Voice input',
     label: 'Hands-free',
     description: 'Stop the mic once you stop talking.',
     enable: requestMic,
   },
   {
     key: 'pauseBeforeSending',
-    group: 'Mic',
+    group: 'Voice input',
     label: 'Pause before sending',
     description: 'How long Hands-free waits after you stop talking.',
     needs: ['handsFree'],
@@ -55,21 +41,37 @@ export const SWITCHES = [
     default: 'medium',
   },
   {
-    key: 'keyboardShortcut',
-    group: 'Mic',
-    label: 'Keyboard shortcut',
-    description: "Alt+V starts or stops Canvas's mic, from the message box too.",
+    key: 'autoSend',
+    group: 'Voice input',
+    label: 'Send when the mic stops',
+    description: 'Send what you say once the mic stops. Say "stop", "repeat" or "new chat" instead to control the agent.',
+    check: speechProblem,
+  },
+  {
+    key: 'listeningChime',
+    group: 'Voice input',
+    label: 'Listening chime',
+    description: 'Chime when Canvas listens again, so you know when to talk.',
+    needs: ['autoSend', 'readReplies'],
+  },
+  {
+    key: 'readReplies',
+    group: 'Voice output',
+    label: 'Read replies aloud',
+    description: "Read the agent's reply after a message you spoke.",
+    check: speechProblem,
   },
   {
     key: 'readAloud',
-    group: 'Reading aloud',
+    group: 'Voice output',
     label: 'Read aloud buttons',
     description: "Add a button to the agent's messages that reads them aloud.",
     check: speechProblem,
   },
   {
     key: 'voice',
-    group: 'Reading aloud',
+    group: 'Voice output',
+    wide: true,
     label: 'Voice',
     description: 'Online voices send what they read to Google or Microsoft.',
     voices: true,
@@ -77,7 +79,7 @@ export const SWITCHES = [
   },
   {
     key: 'readingSpeed',
-    group: 'Reading aloud',
+    group: 'Voice output',
     label: 'Reading speed',
     description: 'How fast replies and messages are read.',
     paired: true,
@@ -94,7 +96,7 @@ export const SWITCHES = [
   },
   {
     key: 'volume',
-    group: 'Reading aloud',
+    group: 'Voice output',
     label: 'Volume',
     description: "Of replies, messages and the chime, as part of your device's.",
     paired: true,
@@ -109,7 +111,8 @@ export const SWITCHES = [
   },
   {
     key: 'onDeviceOnly',
-    group: 'Privacy',
+    group: 'Voice output',
+    wide: true,
     label: 'Keep voice on this device',
     description: 'Only read aloud and recognise what you say on this device, so neither goes to Google or Microsoft.',
     default: true,
