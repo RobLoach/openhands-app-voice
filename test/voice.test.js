@@ -821,6 +821,66 @@ test('"Delete chat" on a new chat says there\'s none to delete', async (t) => {
   assert.deepEqual(page.sent, []);
 });
 
+test('"Archive chat" archives the chat, keeping its tags, and opens a new chat', async (t) => {
+  for (const phrase of ['Archive chat', 'archive this conversation.']) {
+    await t.test(phrase, async (t) => {
+      const { page, host } = await voiceChat(t, DELETE_ON);
+      host.tags[A] = { pinned: 'true', team: 'web' };
+      await say(page, phrase);
+
+      // Saving tags replaces them all, so they're read first.
+      const path = `/api/conversations/${A}`;
+      assert.deepEqual(
+        host.requests.filter((request) => request.endsWith(path)),
+        [path, `PATCH ${path}`],
+      );
+      assert.deepEqual(host.patched, [[path, { tags: { pinned: 'true', team: 'web', archived: 'true' } }]]);
+      assert.deepEqual(host.navigations, ['/conversations']);
+      assert.deepEqual(page.utterances, ['Archived.']);
+      assert.deepEqual(page.sent, []);
+      assert.equal(composerText(page), '');
+      assert.deepEqual(host.deleted, []);
+
+      await page.finishSpeaking();
+      assert.equal(listening(page), false);
+    });
+  }
+});
+
+test('"Archive chat" says when the chat couldn\'t be archived', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  host.patchFails = true;
+  await say(page, 'Archive chat');
+
+  assert.deepEqual(host.navigations, []);
+  assert.deepEqual(page.utterances, ["Couldn't archive this chat."]);
+  assert.deepEqual(page.sent, []);
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+});
+
+test('"Archive chat" on a new chat says there\'s none to archive', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  page.navigate('/conversations');
+  await flush();
+  await say(page, 'Archive chat');
+
+  assert.deepEqual(page.utterances, ["There's no chat to archive."]);
+  assert.deepEqual(host.patched, []);
+  assert.deepEqual(page.sent, []);
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+});
+
+test('"Archive chat" is sent as a message while it\'s off', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, commandArchiveChat: false });
+  await say(page, 'Archive chat');
+
+  assert.deepEqual(page.sent, ['Archive chat']);
+  assert.deepEqual(host.patched, []);
+  assert.deepEqual(host.navigations, []);
+});
+
 test('keeps the screen awake while a turn goes', async (t) => {
   const { page, host } = await voiceChat(t);
   await say(page, 'Run the tests');

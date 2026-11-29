@@ -43,6 +43,9 @@ const SAY = {
   kept: 'Kept it.',
   notDeleted: "Couldn't delete this chat.",
   nothingToDelete: "There's no chat to delete.",
+  archived: 'Archived.',
+  notArchived: "Couldn't archive this chat.",
+  nothingToArchive: "There's no chat to archive.",
 };
 
 const findMic = () => document.querySelector(MIC);
@@ -227,9 +230,9 @@ export function voiceChat(host) {
 
   // "Stop" presses Canvas's Stop, for a run you talked over; "repeat" reads
   // the last reply again; "new chat" opens one and listens there, even
-  // without Listen again after a reply; "delete
-  // chat" asks whether to, then listens for the answer, even without Listen
-  // again after a reply.
+  // without Listen again after a reply; "archive chat" archives it without
+  // asking, as it can be undone; "delete chat" asks whether to, then listens
+  // for the answer, even without Listen again after a reply.
   async function runCommand(command) {
     const current = turn;
     if (command === 'stop') {
@@ -249,6 +252,9 @@ export function voiceChat(host) {
         .catch(() => null);
       if (turn !== current) return;
       speak(spokenSentences(result?.response ?? ''), listenAgain);
+    } else if (command === 'archiveChat') {
+      if (current.id) archiveChat();
+      else speak([SAY.nothingToArchive]);
     } else if (command === 'deleteChat') {
       if (current.id) speak([SAY.askDelete], () => listenAgain({ question: 'deleteChat' }));
       else speak([SAY.nothingToDelete]);
@@ -269,6 +275,35 @@ export function voiceChat(host) {
     } else {
       speak([SAY.unanswered]);
     }
+  }
+
+  // Archives the conversation as Canvas does, with an archived tag, and
+  // opens a new chat. Saving tags replaces them all, so the chat's own are
+  // read first, to keep it pinned and its other tags.
+  async function archiveChat() {
+    const current = turn;
+    const path = `/api/conversations/${current.id}`;
+    const archived = await host.agentServer
+      .request({ path })
+      .then((conversation) =>
+        host.agentServer.request({
+          path,
+          method: 'PATCH',
+          body: { tags: { ...conversation?.tags, archived: 'true' } },
+        }),
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    if (turn !== current) return;
+    if (!archived) {
+      speak([SAY.notArchived]);
+      return;
+    }
+    host.navigate('/conversations');
+    current.id = null;
+    speak([SAY.archived]);
   }
 
   // Deletes the conversation once you've said yes, as Extras' Alt+Delete

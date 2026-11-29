@@ -17,6 +17,11 @@ const COMMANDS = {
   'new chat': 'newChat',
   'new conversation': 'newChat',
   'start a new chat': 'newChat',
+  'start a new conversation': 'newChat',
+  'archive chat': 'archiveChat',
+  'archive this chat': 'archiveChat',
+  'archive conversation': 'archiveChat',
+  'archive this conversation': 'archiveChat',
   'delete chat': 'deleteChat',
   'delete this chat': 'deleteChat',
   'delete conversation': 'deleteChat',
@@ -29,6 +34,7 @@ const SWITCH_FOR = {
   cancel: 'commandCancel',
   repeat: 'commandRepeat',
   newChat: 'commandNewChat',
+  archiveChat: 'commandArchiveChat',
   deleteChat: 'commandDeleteChat',
 };
 

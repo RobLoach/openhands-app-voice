@@ -221,6 +221,8 @@ export function fakeHost({
   // Each conversation's last message from you and its latest event, by id.
   turns = {},
   finalResponse = '',
+  // Each conversation's tags, by id.
+  tags = {},
 } = {}) {
   const host = {
     apiVersion: '1',
@@ -229,6 +231,7 @@ export function fakeHost({
     statuses,
     turns,
     finalResponse,
+    tags,
     requests: [],
     // Conversations deleted, and whether deleting fails.
     deleted: [],
@@ -236,6 +239,9 @@ export function fakeHost({
     // What was posted, as [path, body], and whether posting fails.
     posted: [],
     postFails: false,
+    // What was patched, as [path, body], and whether patching fails.
+    patched: [],
+    patchFails: false,
     navigations: [],
     // Each registered page's mount, by id.
     pages: new Map(),
@@ -260,9 +266,18 @@ export function fakeHost({
           host.deleted.push(url.pathname.split('/').pop());
           return { success: true };
         }
+        // PATCH /api/conversations/{id}, e.g. its tags.
+        if (method === 'PATCH') {
+          if (host.patchFails) throw new Error('Not found');
+          host.patched.push([url.pathname, body]);
+          return { success: true };
+        }
         if (url.pathname.endsWith('/agent_final_response')) {
           return { response: host.finalResponse };
         }
+        // GET /api/conversations/{id}, with its tags.
+        const [, id] = url.pathname.match(/^\/api\/conversations\/([^/]+)$/) ?? [];
+        if (id) return { id, tags: host.tags[id] ?? {} };
         // GET /api/conversations?ids=…, as the Agent Server's batch endpoint.
         return url.searchParams.getAll('ids').map((id) => ({
           execution_status: host.statuses[id] ?? 'idle',
@@ -295,10 +310,10 @@ export async function activateExtension(page, host) {
 // conversations. before(page) sets the page up first, e.g. its storage.
 export async function start(
   t,
-  { path = '/apps', statuses, turns, finalResponse, before, ...pageOptions } = {},
+  { path = '/apps', statuses, turns, finalResponse, tags, before, ...pageOptions } = {},
 ) {
   const page = setupPage(t, { url: `https://canvas.test${path}`, ...pageOptions });
-  const host = fakeHost({ statuses, turns, finalResponse });
+  const host = fakeHost({ statuses, turns, finalResponse, tags });
   before?.(page);
   await activateExtension(page, host);
   return { page, host };

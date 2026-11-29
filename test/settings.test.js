@@ -28,6 +28,7 @@ const COMMAND_KEYS = [
   'commandRepeat',
   'commandNewChat',
   'commandConfirm',
+  'commandArchiveChat',
   'commandDeleteChat',
 ];
 
@@ -60,10 +61,12 @@ test('lists Voice commands in Voice input once Send when the mic stops is on', a
       ['commandRepeat', 'Repeat', true],
       ['commandNewChat', 'New chat', true],
       ['commandConfirm', 'Confirm actions', true],
+      ['commandArchiveChat', 'Archive chat', true],
       ['commandDeleteChat', 'Delete chat', false],
     ],
   );
   for (const input of switches) assert.equal(input.closest('.grid > div').hidden, false, input.id);
+  assert.equal(hint(page, 'commandArchiveChat'), 'Say "archive chat" to archive this conversation.');
   assert.equal(hint(page, 'commandDeleteChat'), 'Say "delete chat" to delete this conversation.');
   assert.equal(hint(page, 'commandConfirm'), 'Say "yes" or "no" when the agent asks to confirm.');
   assert.equal(hint(page, 'autoSend'), "Send what you say once the mic stops, unless it's a voice command.");

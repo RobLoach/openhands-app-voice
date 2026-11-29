@@ -142,7 +142,8 @@ const SWITCHES = [
   },
   // The spoken commands, each of which is sent as a message while it's off,
   // and Confirm actions, which answers the agent asking you to confirm one.
-  // Delete chat is off at first, as it deletes.
+  // Delete chat is off at first, as it deletes, while Archive chat can be
+  // undone.
   {
     key: 'commandStop',
     group: 'Voice input',
@@ -185,6 +186,15 @@ const SWITCHES = [
     subgroup: 'Voice commands',
     label: 'Confirm actions',
     description: 'Say "yes" or "no" when the agent asks to confirm.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandArchiveChat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Archive chat',
+    description: 'Say "archive chat" to archive this conversation.',
     needs: ['autoSend'],
     default: true,
   },
@@ -5296,6 +5306,11 @@ const COMMANDS = {
   'new chat': 'newChat',
   'new conversation': 'newChat',
   'start a new chat': 'newChat',
+  'start a new conversation': 'newChat',
+  'archive chat': 'archiveChat',
+  'archive this chat': 'archiveChat',
+  'archive conversation': 'archiveChat',
+  'archive this conversation': 'archiveChat',
   'delete chat': 'deleteChat',
   'delete this chat': 'deleteChat',
   'delete conversation': 'deleteChat',
@@ -5308,6 +5323,7 @@ const SWITCH_FOR = {
   cancel: 'commandCancel',
   repeat: 'commandRepeat',
   newChat: 'commandNewChat',
+  archiveChat: 'commandArchiveChat',
   deleteChat: 'commandDeleteChat',
 };
 
@@ -5561,6 +5577,9 @@ const SAY = {
   kept: 'Kept it.',
   notDeleted: "Couldn't delete this chat.",
   nothingToDelete: "There's no chat to delete.",
+  archived: 'Archived.',
+  notArchived: "Couldn't archive this chat.",
+  nothingToArchive: "There's no chat to archive.",
 };
 
 const findMic = () => document.querySelector(MIC);
@@ -5745,9 +5764,9 @@ function voiceChat(host) {
 
   // "Stop" presses Canvas's Stop, for a run you talked over; "repeat" reads
   // the last reply again; "new chat" opens one and listens there, even
-  // without Listen again after a reply; "delete
-  // chat" asks whether to, then listens for the answer, even without Listen
-  // again after a reply.
+  // without Listen again after a reply; "archive chat" archives it without
+  // asking, as it can be undone; "delete chat" asks whether to, then listens
+  // for the answer, even without Listen again after a reply.
   async function runCommand(command) {
     const current = turn;
     if (command === 'stop') {
@@ -5767,6 +5786,9 @@ function voiceChat(host) {
         .catch(() => null);
       if (turn !== current) return;
       speak(spokenSentences(result?.response ?? ''), listenAgain);
+    } else if (command === 'archiveChat') {
+      if (current.id) archiveChat();
+      else speak([SAY.nothingToArchive]);
     } else if (command === 'deleteChat') {
       if (current.id) speak([SAY.askDelete], () => listenAgain({ question: 'deleteChat' }));
       else speak([SAY.nothingToDelete]);
@@ -5787,6 +5809,35 @@ function voiceChat(host) {
     } else {
       speak([SAY.unanswered]);
     }
+  }
+
+  // Archives the conversation as Canvas does, with an archived tag, and
+  // opens a new chat. Saving tags replaces them all, so the chat's own are
+  // read first, to keep it pinned and its other tags.
+  async function archiveChat() {
+    const current = turn;
+    const path = `/api/conversations/${current.id}`;
+    const archived = await host.agentServer
+      .request({ path })
+      .then((conversation) =>
+        host.agentServer.request({
+          path,
+          method: 'PATCH',
+          body: { tags: { ...conversation?.tags, archived: 'true' } },
+        }),
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    if (turn !== current) return;
+    if (!archived) {
+      speak([SAY.notArchived]);
+      return;
+    }
+    host.navigate('/conversations');
+    current.id = null;
+    speak([SAY.archived]);
   }
 
   // Deletes the conversation once you've said yes, as Extras' Alt+Delete

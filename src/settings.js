@@ -66,7 +66,8 @@ export const SWITCHES = [
   },
   // The spoken commands, each of which is sent as a message while it's off,
   // and Confirm actions, which answers the agent asking you to confirm one.
-  // Delete chat is off at first, as it deletes.
+  // Delete chat is off at first, as it deletes, while Archive chat can be
+  // undone.
   {
     key: 'commandStop',
     group: 'Voice input',
@@ -109,6 +110,15 @@ export const SWITCHES = [
     subgroup: 'Voice commands',
     label: 'Confirm actions',
     description: 'Say "yes" or "no" when the agent asks to confirm.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandArchiveChat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Archive chat',
+    description: 'Say "archive chat" to archive this conversation.',
     needs: ['autoSend'],
     default: true,
   },
