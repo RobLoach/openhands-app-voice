@@ -1498,6 +1498,25 @@ test('listens again when the last sentence fails to be read', async (t) => {
   assert.equal(listening(page), true);
 });
 
+test('goes on when the browser cancels the reply, as if it had been read', async (t) => {
+  const { page, host } = await voiceChat(t);
+  await say(page, 'Run the tests');
+  await reply(page, host);
+  page.window.speechSynthesis.cancel();
+  await flush();
+  assert.equal(listening(page), true);
+});
+
+test('ends the turn when the browser cancels the reply, without Listen again', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, listenAgain: false });
+  await say(page, 'Run the tests');
+  await reply(page, host);
+  page.window.speechSynthesis.cancel();
+  await flush();
+  assert.equal(listening(page), false);
+  assert.equal(page.wakeLocks, 0);
+});
+
 test('Read aloud buttons reset for a message with nothing to read', async (t) => {
   const { page } = await voiceChat(t, { readAloud: true });
   page.document.querySelector('article > div:not(.absolute)').replaceChildren();

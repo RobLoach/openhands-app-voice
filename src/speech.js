@@ -272,8 +272,8 @@ export function stopSpeaking() {
 
 // Queues the sentences to be read with the chosen voice, or the one named,
 // and speed, after stopping what's being read. onDone runs once the last is
-// read or fails, at once for none; onStopped if it's stopped first, e.g. by
-// another read.
+// read, fails or is cancelled by the browser, at once for none; onStopped if
+// it's stopped first, e.g. by another read.
 export function read(sentences, { onDone, onStopped, name } = {}) {
   stopSpeaking();
   const voice = speechProblem() ? null : chosenVoice(name);
@@ -299,9 +299,9 @@ export function read(sentences, { onDone, onStopped, name } = {}) {
   };
   const last = queued.at(-1);
   last.onend = done;
-  last.onerror = (event) => {
-    if (event?.error !== 'canceled' && event?.error !== 'interrupted') done();
-  };
+  // stopSpeaking() lets go of the reader before it cancels, so this only
+  // finishes a read cancelled by something else.
+  last.onerror = done;
   for (const utterance of queued) window.speechSynthesis.speak(utterance);
 }
 
