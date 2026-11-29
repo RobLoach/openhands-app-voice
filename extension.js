@@ -3392,9 +3392,13 @@ function messageSentences(article) {
 // A run's statuses while it goes.
 const ACTIVE_STATUSES = new Set(['running', 'waiting_for_confirmation']);
 
-// How often to ask the Agent Server whether the reply is in, and how long to
-// wait for what you said to reach the message box.
+const MINUTE_MS = 60000;
+// How often to ask the Agent Server whether the reply is in, less often the
+// longer the run goes on, and how long to wait for what you said to reach
+// the message box.
 const REPLY_CHECK_MS = 2000;
+const replyCheckMs = (waited) =>
+  waited < MINUTE_MS ? REPLY_CHECK_MS : waited < 5 * MINUTE_MS ? 5000 : 10000;
 const SEND_CHECK_MS = 100;
 const SEND_TIMEOUT_MS = 3000;
 const TRANSCRIBE_TIMEOUT_MS = 30000;
@@ -3404,6 +3408,8 @@ const DICTATED_TIMEOUT_MS = 300000;
 const OPEN_TIMEOUT_MS = 5000;
 // How many checks for the reply can fail in a row before giving up on it.
 const FAILED_CHECKS = 5;
+// How long the screen's kept awake waiting for the reply, until it's read.
+const AWAKE_WAITING_MS = 2 * MINUTE_MS;
 
 // What's said instead of a reply.
 const SAY = {
@@ -3500,6 +3506,7 @@ function voiceChat(host) {
   // A turn waits for the reply to read it aloud, to listen again after it,
   // or for the agent to ask you to confirm.
   const awaitsReply = () => settings.readReplies || again() || confirms();
+  const waitedForReply = () => (at('waiting') ? Date.now() - turn.waiting : 0);
 
   // Ends the turn, and stops whatever's read aloud, such as its reply, and
   // closes the question on screen, unless it's still waiting for the answer.
@@ -3526,7 +3533,7 @@ function voiceChat(host) {
 
   // The browser lets go of the lock when the tab's hidden.
   function onVisibility() {
-    if (document.hidden || !turn) return;
+    if (document.hidden || !turn || waitedForReply() >= AWAKE_WAITING_MS) return;
     letSleep();
     keepAwake();
   }
@@ -3625,6 +3632,7 @@ function voiceChat(host) {
 
   function waitForReply() {
     turn.stage = 'waiting';
+    turn.waiting = Date.now();
     timer = setTimeout(checkReply, REPLY_CHECK_MS);
   }
 
@@ -3902,7 +3910,10 @@ function voiceChat(host) {
     const answered =
       !!message && current.baseline !== undefined && message !== current.baseline;
     const running = ACTIVE_STATUSES.has(status);
-    if (answered && current.stage === 'dictated') current.stage = 'waiting';
+    if (answered && current.stage === 'dictated') {
+      current.stage = 'waiting';
+      current.waiting = Date.now();
+    }
     if (
       current.stage === 'dictated' &&
       (current.lost || Date.now() - current.dictated >= DICTATED_TIMEOUT_MS)
@@ -3915,7 +3926,9 @@ function voiceChat(host) {
     const needsYou =
       status === 'waiting_for_confirmation' && info.leaf_event_id !== current.responded;
     if (!answered || (running && !needsYou) || (!running && !current.sawActive && !agentActed)) {
-      timer = setTimeout(checkReply, REPLY_CHECK_MS);
+      // A long run can go on without the screen, until its reply's read.
+      if (waitedForReply() >= AWAKE_WAITING_MS) letSleep();
+      timer = setTimeout(checkReply, replyCheckMs(waitedForReply()));
       return;
     }
     if (needsYou && confirms()) {
@@ -3947,6 +3960,7 @@ function voiceChat(host) {
     }
     const current = turn;
     current.stage = 'speaking';
+    keepAwake();
     read(sentences, {
       onDone: () => {
         if (turn === current) next();

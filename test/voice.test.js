@@ -1370,6 +1370,43 @@ test('keeps the screen awake while a turn goes', async (t) => {
   assert.equal(page.wakeLocks, 0);
 });
 
+test('checks for the reply less often as a long run goes on', async (t) => {
+  const { page, host } = await voiceChat(t);
+  const request = host.agentServer.request;
+  const checks = [];
+  host.agentServer.request = async (options) => {
+    if (options.path.startsWith('/api/conversations?')) checks.push(Date.now());
+    return request(options);
+  };
+  await say(page, 'Run the tests');
+  for (let second = 0; second < 400; second++) await page.wait(1000);
+
+  // The first asks for your last message, before it's sent.
+  const replyChecks = checks.slice(1);
+  const gaps = replyChecks.slice(1).map((at, index) => at - replyChecks[index]);
+  assert.deepEqual([...new Set(gaps)], [2000, 5000, 10000]);
+  assert.equal(gaps.filter((gap) => gap === 2000).length, 29);
+});
+
+test('lets the screen sleep through a long run, until the reply is read', async (t) => {
+  const { page, host } = await voiceChat(t);
+  await say(page, 'Run the tests');
+  for (let second = 0; second < 118; second++) await page.wait(1000);
+  assert.equal(page.wakeLocks, 1);
+
+  for (let second = 0; second < 6; second++) await page.wait(1000);
+  assert.equal(page.wakeLocks, 0);
+
+  host.statuses[A] = 'finished';
+  host.turns[A].leaf = 'e2';
+  await page.wait(5000);
+  assert.deepEqual(page.utterances, ['Done.', 'All tests pass.']);
+  assert.equal(page.wakeLocks, 1);
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+  assert.equal(page.wakeLocks, 1);
+});
+
 test('Alt+V presses the mic, from the message box too', async (t) => {
   const { page } = await voiceChat(t, { keyboardShortcut: true });
   const composer = page.document.querySelector('[data-testid="chat-input"]');
