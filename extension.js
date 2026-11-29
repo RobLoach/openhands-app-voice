@@ -445,13 +445,16 @@ function voiceInputServer() {
 
 // Customize's menu: the settings page goes under Apps there, as Canvas has
 // no way for an app to add a page under Customize, and its own sidebar link
-// is hidden. The settings page repeats the menu beside its switches.
+// is hidden. The settings page repeats the menu beside its switches, with
+// other apps' pages after its own.
 
 
 const SETTINGS_PAGE = 'settings';
 const pageHref = (name, page) => `/extensions/${name}/${page}`;
 const appSidebarLink = (name) =>
   `[data-testid="sidebar-canvas-extension-${name}-${SETTINGS_PAGE}"]`;
+// Canvas's sidebar links to every app's pages, which each app hides.
+const APP_SIDEBAR_LINKS = 'a[data-testid^="sidebar-canvas-extension-"]';
 const SIDEBAR_STYLE_ID = 'openhands-voice-sidebar';
 const MENU_TESTID = 'sidebar-extensions-voice';
 // Extras, another app, puts its own link right after Apps.
@@ -526,6 +529,41 @@ function navLink(host, path, label, icon, active) {
   link.innerHTML = `<span class="shrink-0 flex items-center justify-center">${icon}</span><span class="truncate"></span>`;
   link.lastElementChild.textContent = label;
   return link;
+}
+
+// Every other app's pages, as Canvas links them in its sidebar: their path,
+// label and icon, sized as Customize's.
+function otherAppPages(name) {
+  const pages = new Map();
+  for (const link of document.querySelectorAll(APP_SIDEBAR_LINKS)) {
+    const path = new URL(link.href, location.href).pathname.match(/\/extensions\/[^/]+\/.*$/)?.[0];
+    if (!path || path.startsWith(`/extensions/${name}/`)) continue;
+    const icon = link.querySelector('svg')?.cloneNode(true);
+    icon?.setAttribute('width', '16');
+    icon?.setAttribute('height', '16');
+    pages.set(path, [path, link.textContent.trim(), icon?.outerHTML ?? NAV_ICONS.apps]);
+  }
+  return [...pages.values()];
+}
+
+// The other apps' pages listed after Voice in a layout's menu, as last drawn.
+const listedApps = new WeakMap();
+
+// Lists other apps' pages after Voice in the menu of a customizeLayout(),
+// never as the current page. Canvas may render its sidebar after the page,
+// so this runs on each change, and only redraws them when they change.
+function listOtherApps(host, root) {
+  const menu = root.querySelector('aside > div');
+  const pages = otherAppPages(host.extension.name);
+  const key = JSON.stringify(pages);
+  if (listedApps.get(menu) === key) return;
+  listedApps.set(menu, key);
+  menu.querySelectorAll('[data-voice-app]').forEach((link) => link.remove());
+  for (const [path, label, icon] of pages) {
+    const link = navLink(host, path, label, icon, false);
+    link.dataset.voiceApp = '';
+    menu.append(link);
+  }
 }
 
 // Hide the settings page's sidebar link.
@@ -5158,6 +5196,8 @@ function canvasWarning() {
 function settingsPage(host, onChange) {
   let list = null;
   let actions = null;
+  // The page's layout, whose Customize menu lists other apps' pages too.
+  let layout = null;
   // The settings hidden while a switch they need is off, and the subgroups
   // they're in, and the Voice list's way to scroll to the voice picked.
   let dependents = [];
@@ -5293,7 +5333,9 @@ function settingsPage(host, onChange) {
     const root = customizeLayout(host, header, own);
     list = own;
     actions = mine;
+    layout = root;
     render();
+    listOtherApps(host, root);
     container.append(root);
     reveal?.();
     loadVoices().then(() => {
@@ -5305,6 +5347,7 @@ function settingsPage(host, onChange) {
         list = null;
         actions = null;
       }
+      if (layout === root) layout = null;
       cancelSample();
       root.remove();
     };
@@ -5318,6 +5361,9 @@ function settingsPage(host, onChange) {
     },
     onStorage(key) {
       if (key === STORAGE_KEY) render();
+    },
+    onDomChange() {
+      if (layout) listOtherApps(host, layout);
     },
     dispose: cancelSample,
     voicesFound: render,

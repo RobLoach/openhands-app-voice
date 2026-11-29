@@ -1,7 +1,7 @@
 // The settings page and the switches it shows.
 
 import { el, HAS_FOCUS_RING, textButton } from './dom.js';
-import { customizeLayout } from './customize.js';
+import { customizeLayout, listOtherApps } from './customize.js';
 import { STORAGE_KEY } from './storage.js';
 import { settings, SWITCH_GROUPS, SWITCHES } from './settings.js';
 import { speechProblem } from './audio.js';
@@ -303,6 +303,8 @@ function canvasWarning() {
 export function settingsPage(host, onChange) {
   let list = null;
   let actions = null;
+  // The page's layout, whose Customize menu lists other apps' pages too.
+  let layout = null;
   // The settings hidden while a switch they need is off, and the subgroups
   // they're in, and the Voice list's way to scroll to the voice picked.
   let dependents = [];
@@ -438,7 +440,9 @@ export function settingsPage(host, onChange) {
     const root = customizeLayout(host, header, own);
     list = own;
     actions = mine;
+    layout = root;
     render();
+    listOtherApps(host, root);
     container.append(root);
     reveal?.();
     loadVoices().then(() => {
@@ -450,6 +454,7 @@ export function settingsPage(host, onChange) {
         list = null;
         actions = null;
       }
+      if (layout === root) layout = null;
       cancelSample();
       root.remove();
     };
@@ -463,6 +468,9 @@ export function settingsPage(host, onChange) {
     },
     onStorage(key) {
       if (key === STORAGE_KEY) render();
+    },
+    onDomChange() {
+      if (layout) listOtherApps(host, layout);
     },
     dispose: cancelSample,
     voicesFound: render,

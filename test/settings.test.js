@@ -383,3 +383,43 @@ test("hides the settings page's sidebar link, and shows Customize's menu on it",
   const current = page.document.querySelector('aside [aria-current="page"]');
   assert.equal(current.textContent, 'Voice');
 });
+
+// Canvas's sidebar links to app pages, as it renders them.
+const appLink = (name, label) =>
+  `<a data-testid="sidebar-canvas-extension-${name}-settings" href="/extensions/${name}/settings"><span><svg width="18" height="18" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg></span><span>${label}</span></a>`;
+const asideLinks = (page) => [...page.document.querySelectorAll('aside a')];
+
+test("lists other apps' settings pages after Voice in Customize's menu", async (t) => {
+  const page = setupPage(t, {
+    url: SETTINGS_URL,
+    body: appLink('openhands-app-extras', 'Extras') + appLink('openhands-app-voice', 'Voice'),
+  });
+  const host = fakeHost();
+  await openSettings(page, host);
+
+  const links = asideLinks(page);
+  assert.deepEqual(links.map((link) => link.textContent), ['MCP Servers', 'Skills', 'Plugins', 'Apps', 'Voice', 'Extras']);
+  const extras = links.at(-1);
+  assert.equal(new URL(extras.href).pathname, '/extensions/openhands-app-extras/settings');
+  assert.equal(extras.getAttribute('aria-current'), null);
+  assert.equal(extras.querySelector('svg').getAttribute('width'), '16');
+  assert.equal(extras.querySelector('svg').getAttribute('height'), '16');
+  extras.click();
+  assert.deepEqual(host.navigations, ['/extensions/openhands-app-extras/settings']);
+
+  // Rendered again, Canvas's sidebar adds no second Extras.
+  page.document.body.insertAdjacentHTML('beforeend', appLink('openhands-app-extras', 'Extras'));
+  await flush();
+  assert.equal(asideLinks(page).length, 6);
+});
+
+test("lists nothing more in Customize's menu without other apps, until Canvas links one", async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL, body: appLink('openhands-app-voice', 'Voice') });
+  await openSettings(page);
+  const labels = () => asideLinks(page).map((link) => link.textContent).slice(4);
+  assert.deepEqual(labels(), ['Voice']);
+
+  page.document.body.insertAdjacentHTML('beforeend', appLink('openhands-app-extras', 'Extras'));
+  await flush();
+  assert.deepEqual(labels(), ['Voice', 'Extras']);
+});

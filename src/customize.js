@@ -1,6 +1,7 @@
 // Customize's menu: the settings page goes under Apps there, as Canvas has
 // no way for an app to add a page under Customize, and its own sidebar link
-// is hidden. The settings page repeats the menu beside its switches.
+// is hidden. The settings page repeats the menu beside its switches, with
+// other apps' pages after its own.
 
 import { el, OWN_ATTR, removeElement, setStyle } from './dom.js';
 import { canvasBase, CUSTOMIZE_APPS, CUSTOMIZE_PAGE } from './canvas.js';
@@ -9,6 +10,8 @@ export const SETTINGS_PAGE = 'settings';
 export const pageHref = (name, page) => `/extensions/${name}/${page}`;
 export const appSidebarLink = (name) =>
   `[data-testid="sidebar-canvas-extension-${name}-${SETTINGS_PAGE}"]`;
+// Canvas's sidebar links to every app's pages, which each app hides.
+export const APP_SIDEBAR_LINKS = 'a[data-testid^="sidebar-canvas-extension-"]';
 const SIDEBAR_STYLE_ID = 'openhands-voice-sidebar';
 const MENU_TESTID = 'sidebar-extensions-voice';
 // Extras, another app, puts its own link right after Apps.
@@ -83,6 +86,41 @@ function navLink(host, path, label, icon, active) {
   link.innerHTML = `<span class="shrink-0 flex items-center justify-center">${icon}</span><span class="truncate"></span>`;
   link.lastElementChild.textContent = label;
   return link;
+}
+
+// Every other app's pages, as Canvas links them in its sidebar: their path,
+// label and icon, sized as Customize's.
+function otherAppPages(name) {
+  const pages = new Map();
+  for (const link of document.querySelectorAll(APP_SIDEBAR_LINKS)) {
+    const path = new URL(link.href, location.href).pathname.match(/\/extensions\/[^/]+\/.*$/)?.[0];
+    if (!path || path.startsWith(`/extensions/${name}/`)) continue;
+    const icon = link.querySelector('svg')?.cloneNode(true);
+    icon?.setAttribute('width', '16');
+    icon?.setAttribute('height', '16');
+    pages.set(path, [path, link.textContent.trim(), icon?.outerHTML ?? NAV_ICONS.apps]);
+  }
+  return [...pages.values()];
+}
+
+// The other apps' pages listed after Voice in a layout's menu, as last drawn.
+const listedApps = new WeakMap();
+
+// Lists other apps' pages after Voice in the menu of a customizeLayout(),
+// never as the current page. Canvas may render its sidebar after the page,
+// so this runs on each change, and only redraws them when they change.
+export function listOtherApps(host, root) {
+  const menu = root.querySelector('aside > div');
+  const pages = otherAppPages(host.extension.name);
+  const key = JSON.stringify(pages);
+  if (listedApps.get(menu) === key) return;
+  listedApps.set(menu, key);
+  menu.querySelectorAll('[data-voice-app]').forEach((link) => link.remove());
+  for (const [path, label, icon] of pages) {
+    const link = navLink(host, path, label, icon, false);
+    link.dataset.voiceApp = '';
+    menu.append(link);
+  }
 }
 
 // Hide the settings page's sidebar link.

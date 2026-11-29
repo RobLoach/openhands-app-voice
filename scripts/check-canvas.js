@@ -21,7 +21,7 @@ import {
   SEND,
   STOP,
 } from '../src/canvas.js';
-import { appSidebarLink } from '../src/customize.js';
+import { APP_SIDEBAR_LINKS, appSidebarLink } from '../src/customize.js';
 import { OWN_ATTR } from '../src/dom.js';
 
 const { name: APP_NAME } = JSON.parse(
@@ -46,6 +46,7 @@ const SELECTORS = [
   { name: 'Conversation card titles', selector: CARD_TITLE, pages: ['conversation'], always: true },
   { name: 'Dialogs', selector: CANVAS_DIALOG, pages: CHAT, always: false },
   { name: 'App settings sidebar link', selector: appSidebarLink(APP_NAME), pages: ['home'], always: false },
+  { name: 'App sidebar links', selector: APP_SIDEBAR_LINKS, pages: ['home'], always: false },
   { name: 'Customize Apps link', selector: CUSTOMIZE_APPS, pages: ['apps'], always: true },
 ];
 
