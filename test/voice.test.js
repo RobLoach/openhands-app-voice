@@ -1234,6 +1234,19 @@ test('clicking Delete deletes the chat, stopping the mic, and what it heard is d
   assert.equal(listening(page), false);
 });
 
+test("what the mic heard for a question isn't cleared once the app's gone", async (t) => {
+  const { page } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+  await page.finishSpeaking();
+  deleteButton(page).click();
+  await flush();
+  page.dispose();
+
+  page.document.querySelector('[data-testid="chat-input"]').textContent = 'Yes';
+  await page.wait(3000);
+  assert.equal(composerText(page), 'Yes');
+});
+
 test('clicking Delete while the question is read deletes the chat without listening', async (t) => {
   const { page, host } = await voiceChat(t, DELETE_ON);
   await say(page, 'Delete chat');

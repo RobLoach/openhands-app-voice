@@ -86,6 +86,13 @@ const spokenTitle = (title) =>
 const findMic = () => document.querySelector(MIC);
 const pressed = (mic) => mic?.getAttribute('aria-pressed') === 'true';
 const busy = (mic) => mic?.getAttribute('aria-busy') === 'true';
+// Whether it's waited too long since it started for what you said to reach
+// the message box: longer while the mic's turning it into text, or it's
+// slow for another reason.
+const tooLong = (started, mic, slow = false) =>
+  Date.now() - started >= (slow || busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS);
+// What a turn knows of the reply it waits for, to carry on to the next.
+const carry = ({ baseline, sawActive, prompt }) => ({ baseline, sawActive, prompt });
 
 // The send button beside the mic, as there may be other message boxes.
 function sendButton(mic) {
@@ -119,6 +126,8 @@ export function voiceChat(host) {
   let turn = null;
   let wasPressed = false;
   let timer = 0;
+  // Clearing what the mic heard for a question that's been answered.
+  let clearing = 0;
   let stopDetector = null;
   let unlocked = false;
   // The screen's wake lock while a turn goes, as a promise of it.
@@ -194,10 +203,7 @@ export function voiceChat(host) {
     const current = { stage: 'listening', id, baseline: id ? undefined : null, sawActive: false };
     // The answer goes on with the turn that asked, still waiting for its
     // reply once you've confirmed.
-    if (asked?.id === id) {
-      const { question, baseline, sawActive, prompt } = asked;
-      Object.assign(current, { asked: question, baseline, sawActive, prompt });
-    }
+    if (asked?.id === id) Object.assign(current, { asked: asked.question, ...carry(asked) });
     turn = current;
     keepAwake();
     if (!id || current.baseline !== undefined) return;
@@ -227,19 +233,17 @@ export function voiceChat(host) {
       const mic = findMic();
       const composer = document.querySelector(COMPOSER);
       const send = sendButton(mic);
-      const waited = Date.now() - started;
       const text = composer?.textContent.trim();
       const command = text && !busy(mic) && commandFor(text);
       // Your last message before this one tells its reply from the last, so
       // it waits for it as long as for what you said.
       const known = turn.baseline !== undefined;
-      const slow = busy(mic) || (text && !known);
       // The answer to a question is never sent, nor heard as a command.
       if (turn.asked) {
         if (text && !busy(mic)) {
           clearComposer(composer);
           answer(turn.asked, answerFor(turn.asked, text));
-        } else if (waited < (busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
+        } else if (!tooLong(started, mic)) {
           timer = setTimeout(trySend, SEND_CHECK_MS);
         } else {
           answer(turn.asked, null);
@@ -253,7 +257,7 @@ export function voiceChat(host) {
         else end();
       } else if (text && turn.lost && !busy(mic)) {
         speak([SAY.unreachable]);
-      } else if (waited < (slow ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
+      } else if (!tooLong(started, mic, text && !known)) {
         timer = setTimeout(trySend, SEND_CHECK_MS);
       } else if (text && !known) {
         speak([SAY.unreachable]);
@@ -282,7 +286,7 @@ export function voiceChat(host) {
   // do in the conversation they open; "archive chat" archives it without
   // asking, as it can be undone; "delete chat" asks whether to, then listens
   // for the answer, even without Listen again after a reply.
-  async function runCommand(command) {
+  function runCommand(command) {
     const current = turn;
     if (command === 'stop') {
       document.querySelector(STOP)?.click();
@@ -292,19 +296,14 @@ export function voiceChat(host) {
     } else if (command === 'newChat') {
       // Canvas draws the new chat's page, and its mic, afresh.
       const stale = findMic();
-      host.navigate('/conversations');
-      current.id = null;
+      toNewChat();
       speak(['New chat.'], () => listenAgain({ opened: null, stale }));
     } else if (command === 'nextChat') {
       openNeighbour(1);
     } else if (command === 'previousChat') {
       openNeighbour(-1);
     } else if (command === 'repeat' && current.id) {
-      const result = await host.agentServer
-        .request({ path: `/api/conversations/${current.id}/agent_final_response` })
-        .catch(() => null);
-      if (turn !== current) return;
-      speak(spokenSentences(result?.response ?? ''), listenAgain);
+      readReply(current);
     } else if (command === 'archiveChat') {
       if (current.id) archiveChat();
       else speak([SAY.nothingToArchive]);
@@ -367,7 +366,8 @@ export function voiceChat(host) {
   // answered or sent. The answer goes on with the turn that asked.
   function ask(question, options) {
     closeDialog();
-    const { id, baseline, sawActive, prompt } = turn;
+    const { id } = turn;
+    const carried = carry(turn);
     const close = confirmDialog({
       ...options,
       confirm: 'Yes',
@@ -375,7 +375,7 @@ export function voiceChat(host) {
       onAnswer(choice) {
         dialog = null;
         dropAnswer();
-        turn = { stage: 'answered', id, baseline, sawActive, prompt };
+        turn = { stage: 'answered', id, ...carried };
         answer(question, choice === null ? null : choice ? 'yes' : 'no');
       },
     });
@@ -427,14 +427,27 @@ export function voiceChat(host) {
     const started = Date.now();
     const clear = () => {
       const composer = document.querySelector(COMPOSER);
-      const waited = Date.now() - started;
       if (pressed(mic) || !mic.isConnected || !composer) return;
       if (composer.textContent.trim() && !busy(mic)) clearComposer(composer);
-      else if (waited < (busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
-        setTimeout(clear, SEND_CHECK_MS);
-      }
+      else if (!tooLong(started, mic)) clearing = setTimeout(clear, SEND_CHECK_MS);
     };
-    setTimeout(clear, SEND_CHECK_MS);
+    clearTimeout(clearing);
+    clearing = setTimeout(clear, SEND_CHECK_MS);
+  }
+
+  // Whether the request worked, while the turn that made it is still the
+  // current one, saying the failure if it didn't.
+  async function worked(current, request, failure) {
+    const ok = await request.then(() => true, () => false);
+    if (turn !== current) return false;
+    if (!ok) speak([failure]);
+    return ok;
+  }
+
+  // Opens a new chat, which the turn goes on in.
+  function toNewChat() {
+    host.navigate('/conversations');
+    turn.id = null;
   }
 
   // Archives the conversation as Canvas does, with an archived tag, and
@@ -443,26 +456,15 @@ export function voiceChat(host) {
   async function archiveChat() {
     const current = turn;
     const path = `/api/conversations/${current.id}`;
-    const archived = await host.agentServer
-      .request({ path })
-      .then((conversation) =>
-        host.agentServer.request({
-          path,
-          method: 'PATCH',
-          body: { tags: { ...conversation?.tags, archived: 'true' } },
-        }),
-      )
-      .then(
-        () => true,
-        () => false,
-      );
-    if (turn !== current) return;
-    if (!archived) {
-      speak([SAY.notArchived]);
-      return;
-    }
-    host.navigate('/conversations');
-    current.id = null;
+    const archiving = host.agentServer.request({ path }).then((conversation) =>
+      host.agentServer.request({
+        path,
+        method: 'PATCH',
+        body: { tags: { ...conversation?.tags, archived: 'true' } },
+      }),
+    );
+    if (!(await worked(current, archiving, SAY.notArchived))) return;
+    toNewChat();
     speak([SAY.archived]);
   }
 
@@ -470,19 +472,12 @@ export function voiceChat(host) {
   // does, and opens a new chat.
   async function deleteChat() {
     const current = turn;
-    const deleted = await host.agentServer
-      .request({ path: `/api/conversations/${current.id}`, method: 'DELETE' })
-      .then(
-        () => true,
-        () => false,
-      );
-    if (turn !== current) return;
-    if (!deleted) {
-      speak([SAY.notDeleted]);
-      return;
-    }
-    host.navigate('/conversations');
-    current.id = null;
+    const deleting = host.agentServer.request({
+      path: `/api/conversations/${current.id}`,
+      method: 'DELETE',
+    });
+    if (!(await worked(current, deleting, SAY.notDeleted))) return;
+    toNewChat();
     speak([SAY.deleted]);
   }
 
@@ -491,21 +486,12 @@ export function voiceChat(host) {
   async function respondToConfirmation(accept) {
     const current = turn;
     const body = accept ? { accept } : { accept, reason: 'Rejected by voice.' };
-    const sent = await host.agentServer
-      .request({
-        path: `/api/conversations/${current.id}/events/respond_to_confirmation`,
-        method: 'POST',
-        body,
-      })
-      .then(
-        () => true,
-        () => false,
-      );
-    if (turn !== current) return;
-    if (!sent) {
-      speak([SAY.notAnswered]);
-      return;
-    }
+    const sending = host.agentServer.request({
+      path: `/api/conversations/${current.id}/events/respond_to_confirmation`,
+      method: 'POST',
+      body,
+    });
+    if (!(await worked(current, sending, SAY.notAnswered))) return;
     // Until the agent goes on, it still looks like it's asking.
     current.responded = current.prompt;
     speak([accept ? SAY.accepted : SAY.rejected], waitForReply);
@@ -572,16 +558,21 @@ export function voiceChat(host) {
       if (status === 'finished') listenAgain();
       else end();
     } else if (status === 'finished') {
-      const result = await host.agentServer
-        .request({ path: `/api/conversations/${current.id}/agent_final_response` })
-        .catch(() => null);
-      if (turn !== current) return;
-      speak(spokenSentences(result?.response ?? ''), listenAgain);
+      readReply(current);
     } else if (SAY[status]) {
       speak([SAY[status]]);
     } else {
       end();
     }
+  }
+
+  // Reads the agent's last reply, then listens again.
+  async function readReply(current) {
+    const result = await host.agentServer
+      .request({ path: `/api/conversations/${current.id}/agent_final_response` })
+      .catch(() => null);
+    if (turn !== current) return;
+    speak(spokenSentences(result?.response ?? ''), listenAgain);
   }
 
   // Reads the sentences, then does what's next, such as listening again,
@@ -613,7 +604,7 @@ export function voiceChat(host) {
   // so it waits for it, and for its mic rather than the stale one of the
   // last page.
   function listenAgain({ question = null, opened, stale = null } = {}) {
-    const { baseline, sawActive, prompt } = turn;
+    const carried = carry(turn);
     const opening = opened !== undefined;
     const id = opening ? opened : turn.id;
     end({ keepDialog: !!question });
@@ -632,7 +623,7 @@ export function voiceChat(host) {
         return;
       }
       if (pressed(mic)) return;
-      asking = question ? { question, id, baseline, sawActive, prompt } : null;
+      asking = question ? { question, id, ...carried } : null;
       mic.click();
     };
     if (!again() || !settings.listeningChime) {
@@ -697,6 +688,7 @@ export function voiceChat(host) {
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('visibilitychange', onVisibility);
+      clearTimeout(clearing);
       stopListening();
       end();
     }
