@@ -10,7 +10,8 @@ import { requestMic, speechProblem } from './audio.js';
 // needs. needs lists the switches it does nothing without, and the settings
 // page hides it until they're all on. Paired choices share a row, and a wide
 // one has a row to itself. The settings page lists them under their group,
-// in this order, two to a row on wide screens.
+// in this order, two to a row on wide screens, and those with a subgroup
+// under its own smaller heading, after the group's others.
 export const SWITCH_GROUPS = ['Voice input', 'Voice output'];
 export const SWITCHES = [
   {
@@ -45,7 +46,7 @@ export const SWITCHES = [
     key: 'autoSend',
     group: 'Voice input',
     label: 'Send when the mic stops',
-    description: 'Send what you say once the mic stops. Say "stop", "repeat" or "new chat" instead to control the agent.',
+    description: "Send what you say once the mic stops, unless it's a voice command.",
     check: speechProblem,
   },
   {
@@ -62,6 +63,52 @@ export const SWITCHES = [
     label: 'Listening chime',
     description: 'Chime when Canvas listens again, so you know when to talk.',
     needs: ['autoSend', 'listenAgain'],
+  },
+  // The spoken commands, each of which is sent as a message while it's off.
+  // Delete chat is off at first, as it deletes.
+  {
+    key: 'commandStop',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Stop',
+    description: 'Say "stop" to stop the agent.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandCancel',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Never mind',
+    description: 'Say "never mind" to drop what you said.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandRepeat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Repeat',
+    description: 'Say "repeat" to hear the last reply again.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandNewChat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'New chat',
+    description: 'Say "new chat" to start a new conversation.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandDeleteChat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Delete chat',
+    description: 'Say "delete chat" to delete this conversation.',
+    needs: ['autoSend'],
   },
   {
     key: 'onDeviceOnly',

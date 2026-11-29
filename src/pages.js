@@ -235,6 +235,25 @@ function showNeeds({ item, cell }) {
   cell.hidden = !item.needs.every((key) => settings[key]);
 }
 
+// A subgroup, under its heading, is hidden while all of its settings are.
+function showSubgroup({ box, cells }) {
+  box.hidden = cells.every((cell) => cell.hidden);
+}
+
+// A subgroup of a group's settings, such as Voice commands, across both of
+// its columns: under a smaller heading, with a grid of its own.
+function subgroupBox(title) {
+  const id = `voice-${title.toLowerCase().replace(/\W+/g, '-')}`;
+  const heading = el('h4', 'text-base font-medium', title);
+  heading.id = `${id}-heading`;
+  const grid = el('div', GRID_CLASS);
+  const box = el('div', 'flex min-w-0 flex-col gap-4 pt-2 xl:col-span-2', heading, grid);
+  box.dataset.testid = id;
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-labelledby', heading.id);
+  return { box, grid, cells: [] };
+}
+
 // What happens to what you say to Canvas's mic while Keep voice on this
 // device is on, found out after it's drawn, with a button to download the
 // language when the browser can recognise it on this device once it has.
@@ -284,9 +303,10 @@ function canvasWarning() {
 export function settingsPage(host, onChange) {
   let list = null;
   let actions = null;
-  // The settings hidden while a switch they need is off, and the Voice
-  // list's way to scroll to the voice picked.
+  // The settings hidden while a switch they need is off, and the subgroups
+  // they're in, and the Voice list's way to scroll to the voice picked.
   let dependents = [];
+  let subgroups = [];
   let reveal = null;
   // The settings before Reset, until you undo it or change one.
   let beforeReset = null;
@@ -318,7 +338,10 @@ export function settingsPage(host, onChange) {
     actions.replaceChildren(reset, status, undo);
   }
 
-  const showDependents = () => dependents.forEach(showNeeds);
+  const showDependents = () => {
+    dependents.forEach(showNeeds);
+    subgroups.forEach(showSubgroup);
+  };
 
   // Redraws the page, keeping focus where it was, e.g. on a switch just
   // turned, or on a voice, whose radios share a test id and differ by value.
@@ -330,6 +353,7 @@ export function settingsPage(host, onChange) {
     const active = document.activeElement;
     const focused = list.contains(active) && active.dataset.testid;
     dependents = [];
+    subgroups = [];
     reveal = null;
     const build = (item) => {
       if (item.voices) return ({ reveal } = buildVoiceChoice(item, change));
@@ -337,12 +361,25 @@ export function settingsPage(host, onChange) {
     };
     const sections = SWITCH_GROUPS.map((group) => {
       const rows = [];
+      const boxes = new Map();
       let pair = null;
       for (const item of SWITCHES.filter((each) => each.group === group)) {
         const { row } = build(item);
         // A paired one is hidden on its own, in its pair's cell.
         let cell = row;
-        if (!item.paired) {
+        if (item.subgroup) {
+          if (!boxes.has(item.subgroup)) {
+            const sub = subgroupBox(item.subgroup);
+            boxes.set(item.subgroup, sub);
+            subgroups.push(sub);
+            rows.push(sub.box);
+          }
+          const sub = boxes.get(item.subgroup);
+          cell = el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row);
+          sub.grid.append(cell);
+          sub.cells.push(cell);
+          pair = null;
+        } else if (!item.paired) {
           // Each in a cell, as Canvas's are, a wide one across both.
           cell = el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row);
           rows.push(cell);

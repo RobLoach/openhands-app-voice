@@ -1,6 +1,6 @@
 # Agent Canvas App: Voice
 
-An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the agent: it reads the agent's replies aloud after you use Canvas's mic and listens again, hands-free if you like, adds read aloud buttons to the agent's messages, and understands a few spoken commands.
+An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the agent: it reads the agent's replies aloud after you use Canvas's mic and listens again, hands-free if you like, adds read aloud buttons to the agent's messages, and understands a few spoken commands, each of which you can turn off.
 
 ## Features
 
@@ -13,9 +13,21 @@ The settings page lists these under a heading for each group, laid out as Canvas
 | **Keyboard shortcut** | <kbd>Alt</kbd>+<kbd>V</kbd> starts or stops Canvas's mic, from the message box too. |
 | **Hands-free** | Stops Canvas's mic once you stop talking, or after 10 seconds of silence, so with Send when the mic stops and Read replies aloud you never have to tap it. |
 | **Pause before sending** | How long Hands-free waits after you stop talking before it stops the mic: Short (1.5 s), Medium (3 s, the default) or Long (5 s). |
-| **Send when the mic stops** | After you speak a message with Canvas's mic, sends it. Say "stop" to press Canvas's Stop, "never mind" to send nothing, "repeat that" to hear the last reply again, or "new chat" to start one. |
+| **Send when the mic stops** | After you speak a message with Canvas's mic, sends it, unless it's one of the voice commands below that's on. |
 | **Listen again after a reply** | On by default. With Send when the mic stops on, turns Canvas's mic back on once the agent replies, for your next message, after reading the reply when Read replies aloud is on. Turn it off to speak one message at a time. |
 | **Listening chime** | With Listen again after a reply on, plays a short chime when Canvas listens again after a reply, so you know when to talk. |
+
+#### Voice commands
+
+With Send when the mic stops on, a switch for each thing you can say instead of a message. A command that's off is sent to the agent as what you said.
+
+| Name | Say | What it does |
+| :-- | :-- | :-- |
+| **Stop** | "stop", "stop it" or "pause" | On by default. Presses Canvas's Stop, for a run you talked over. |
+| **Never mind** | "never mind", "nevermind" or "cancel" | On by default. Sends nothing. |
+| **Repeat** | "repeat", "repeat that" or "say that again" | On by default. Reads the last reply again. |
+| **New chat** | "new chat", "new conversation" or "start a new chat" | On by default. Starts a new conversation. |
+| **Delete chat** | "delete chat", "delete this chat", "delete conversation" or "delete this conversation" | Off by default. Asks "Delete this chat? Say yes to delete it." and turns the mic on for your answer, even with Listen again after a reply off. "Yes", "yes, delete it" or "delete" deletes the conversation and opens a new chat; anything else, or nothing, keeps it. Your answer isn't sent to the agent. |
 
 ### Voice output
 

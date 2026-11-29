@@ -1,0 +1,34 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { commandFor, isYes } from '../src/commands.js';
+import { saveSettings, settings } from '../src/settings.js';
+
+// The settings as they are at first, with the given switches turned.
+const withSwitches = (values) => saveSettings({ ...settings, ...values });
+
+test('knows each command, without punctuation or case', () => {
+  withSwitches({ commandDeleteChat: true });
+  assert.equal(commandFor('Stop!'), 'stop');
+  assert.equal(commandFor('Never mind.'), 'cancel');
+  assert.equal(commandFor('Say that again'), 'repeat');
+  assert.equal(commandFor('Start a new chat'), 'newChat');
+  for (const phrase of ['Delete chat', 'delete this chat', 'Delete conversation.', 'delete this conversation']) {
+    assert.equal(commandFor(phrase), 'deleteChat', phrase);
+  }
+  assert.equal(commandFor('Run the tests'), null);
+});
+
+test('ignores commands whose switch is off, as Delete chat is at first', () => {
+  saveSettings(null);
+  assert.equal(commandFor('stop'), 'stop');
+  assert.equal(commandFor('delete chat'), null);
+  withSwitches({ commandStop: false, commandCancel: false, commandRepeat: false, commandNewChat: false });
+  for (const phrase of ['stop', 'pause', 'never mind', 'repeat that', 'new chat']) {
+    assert.equal(commandFor(phrase), null, phrase);
+  }
+});
+
+test('hears yes to Delete chat', () => {
+  for (const answer of ['Yes.', 'yes, delete it', 'Delete']) assert.equal(isYes(answer), true, answer);
+  for (const answer of ['no', 'yes please keep it', '']) assert.equal(isYes(answer), false, answer);
+});

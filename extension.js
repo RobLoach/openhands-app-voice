@@ -86,7 +86,8 @@ async function requestMic() {
 // needs. needs lists the switches it does nothing without, and the settings
 // page hides it until they're all on. Paired choices share a row, and a wide
 // one has a row to itself. The settings page lists them under their group,
-// in this order, two to a row on wide screens.
+// in this order, two to a row on wide screens, and those with a subgroup
+// under its own smaller heading, after the group's others.
 const SWITCH_GROUPS = ['Voice input', 'Voice output'];
 const SWITCHES = [
   {
@@ -121,7 +122,7 @@ const SWITCHES = [
     key: 'autoSend',
     group: 'Voice input',
     label: 'Send when the mic stops',
-    description: 'Send what you say once the mic stops. Say "stop", "repeat" or "new chat" instead to control the agent.',
+    description: "Send what you say once the mic stops, unless it's a voice command.",
     check: speechProblem,
   },
   {
@@ -138,6 +139,52 @@ const SWITCHES = [
     label: 'Listening chime',
     description: 'Chime when Canvas listens again, so you know when to talk.',
     needs: ['autoSend', 'listenAgain'],
+  },
+  // The spoken commands, each of which is sent as a message while it's off.
+  // Delete chat is off at first, as it deletes.
+  {
+    key: 'commandStop',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Stop',
+    description: 'Say "stop" to stop the agent.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandCancel',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Never mind',
+    description: 'Say "never mind" to drop what you said.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandRepeat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Repeat',
+    description: 'Say "repeat" to hear the last reply again.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandNewChat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'New chat',
+    description: 'Say "new chat" to start a new conversation.',
+    needs: ['autoSend'],
+    default: true,
+  },
+  {
+    key: 'commandDeleteChat',
+    group: 'Voice input',
+    subgroup: 'Voice commands',
+    label: 'Delete chat',
+    description: 'Say "delete chat" to delete this conversation.',
+    needs: ['autoSend'],
   },
   {
     key: 'onDeviceOnly',
@@ -4987,6 +5034,25 @@ function showNeeds({ item, cell }) {
   cell.hidden = !item.needs.every((key) => settings[key]);
 }
 
+// A subgroup, under its heading, is hidden while all of its settings are.
+function showSubgroup({ box, cells }) {
+  box.hidden = cells.every((cell) => cell.hidden);
+}
+
+// A subgroup of a group's settings, such as Voice commands, across both of
+// its columns: under a smaller heading, with a grid of its own.
+function subgroupBox(title) {
+  const id = `voice-${title.toLowerCase().replace(/\W+/g, '-')}`;
+  const heading = el('h4', 'text-base font-medium', title);
+  heading.id = `${id}-heading`;
+  const grid = el('div', GRID_CLASS);
+  const box = el('div', 'flex min-w-0 flex-col gap-4 pt-2 xl:col-span-2', heading, grid);
+  box.dataset.testid = id;
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-labelledby', heading.id);
+  return { box, grid, cells: [] };
+}
+
 // What happens to what you say to Canvas's mic while Keep voice on this
 // device is on, found out after it's drawn, with a button to download the
 // language when the browser can recognise it on this device once it has.
@@ -5036,9 +5102,10 @@ function canvasWarning() {
 function settingsPage(host, onChange) {
   let list = null;
   let actions = null;
-  // The settings hidden while a switch they need is off, and the Voice
-  // list's way to scroll to the voice picked.
+  // The settings hidden while a switch they need is off, and the subgroups
+  // they're in, and the Voice list's way to scroll to the voice picked.
   let dependents = [];
+  let subgroups = [];
   let reveal = null;
   // The settings before Reset, until you undo it or change one.
   let beforeReset = null;
@@ -5070,7 +5137,10 @@ function settingsPage(host, onChange) {
     actions.replaceChildren(reset, status, undo);
   }
 
-  const showDependents = () => dependents.forEach(showNeeds);
+  const showDependents = () => {
+    dependents.forEach(showNeeds);
+    subgroups.forEach(showSubgroup);
+  };
 
   // Redraws the page, keeping focus where it was, e.g. on a switch just
   // turned, or on a voice, whose radios share a test id and differ by value.
@@ -5082,6 +5152,7 @@ function settingsPage(host, onChange) {
     const active = document.activeElement;
     const focused = list.contains(active) && active.dataset.testid;
     dependents = [];
+    subgroups = [];
     reveal = null;
     const build = (item) => {
       if (item.voices) return ({ reveal } = buildVoiceChoice(item, change));
@@ -5089,12 +5160,25 @@ function settingsPage(host, onChange) {
     };
     const sections = SWITCH_GROUPS.map((group) => {
       const rows = [];
+      const boxes = new Map();
       let pair = null;
       for (const item of SWITCHES.filter((each) => each.group === group)) {
         const { row } = build(item);
         // A paired one is hidden on its own, in its pair's cell.
         let cell = row;
-        if (!item.paired) {
+        if (item.subgroup) {
+          if (!boxes.has(item.subgroup)) {
+            const sub = subgroupBox(item.subgroup);
+            boxes.set(item.subgroup, sub);
+            subgroups.push(sub);
+            rows.push(sub.box);
+          }
+          const sub = boxes.get(item.subgroup);
+          cell = el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row);
+          sub.grid.append(cell);
+          sub.cells.push(cell);
+          pair = null;
+        } else if (!item.paired) {
           // Each in a cell, as Canvas's are, a wide one across both.
           cell = el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row);
           rows.push(cell);
@@ -5186,6 +5270,7 @@ function settingsPage(host, onChange) {
 
 // Spoken commands: things you can say to Send when the mic stops.
 
+
 // Things you can say instead of a message, as what Canvas heard, without
 // punctuation, gives them.
 const COMMANDS = {
@@ -5201,16 +5286,39 @@ const COMMANDS = {
   'new chat': 'newChat',
   'new conversation': 'newChat',
   'start a new chat': 'newChat',
+  'delete chat': 'deleteChat',
+  'delete this chat': 'deleteChat',
+  'delete conversation': 'deleteChat',
+  'delete this conversation': 'deleteChat',
 };
 
-const commandFor = (text) =>
-  COMMANDS[
-    text
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s]/gu, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-  ] ?? null;
+// Each command's switch under Voice commands.
+const SWITCH_FOR = {
+  stop: 'commandStop',
+  cancel: 'commandCancel',
+  repeat: 'commandRepeat',
+  newChat: 'commandNewChat',
+  deleteChat: 'commandDeleteChat',
+};
+
+// What you can say to "Delete this chat?" to delete it.
+const YES = new Set(['yes', 'yes delete it', 'delete']);
+
+const heard = (text) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+// The command you said, when its switch is on, as one that's off is just a
+// message.
+function commandFor(text) {
+  const command = COMMANDS[heard(text)];
+  return command && settings[SWITCH_FOR[command]] ? command : null;
+}
+
+const isYes = (text) => YES.has(heard(text));
 
 // Hands-free: stops Canvas's mic once you stop talking, from the mic's
 // level on a second stream, as Canvas's own recognition gives no sign until
@@ -5418,6 +5526,11 @@ const SAY = {
   error: 'The agent stopped with an error.',
   stuck: 'The agent got stuck.',
   unreachable: "Can't reach the agent.",
+  askDelete: 'Delete this chat? Say yes to delete it.',
+  deleted: 'Deleted.',
+  kept: 'Kept it.',
+  notDeleted: "Couldn't delete this chat.",
+  nothingToDelete: "There's no chat to delete.",
 };
 
 const findMic = () => document.querySelector(MIC);
@@ -5437,8 +5550,9 @@ function sendButton(mic) {
 // by pressing the mic, or without Listen again after a reply, ends. Without
 // Send when the mic stops, it goes listening → dictated, until you send, →
 // waiting → speaking, and without Read replies aloud, it ends once sent.
-// Pressing a key while it waits or speaks, leaving the conversation or
-// turning both off ends it. Each step that waits checks the turn is still the
+// Delete chat asks first, and listens for one answer, as a turn that's
+// asking. Pressing a key while it waits or speaks, leaving the conversation
+// or turning both off ends it. Each step that waits checks the turn is still the
 // current one after.
 function voiceChat(host) {
   // Conversations from the Agent Server, by id, as its batch endpoint gives
@@ -5457,6 +5571,9 @@ function voiceChat(host) {
   let unlocked = false;
   // The screen's wake lock while a turn goes, as a promise of it.
   let wakeLock = null;
+  // The conversation Delete chat asks about, as the mic is pressed for the
+  // answer.
+  let asking = null;
 
   const chatting = () => settings.autoSend || settings.readReplies;
   const on = () => chatting() || settings.handsFree;
@@ -5507,11 +5624,14 @@ function voiceChat(host) {
         if (pressed(mic)) mic.click();
       });
     }
+    const asked = asking;
+    asking = null;
     if (!chatting()) return;
     // Pressing the mic while the reply is read talks over it.
     end();
     const id = openConversationId();
     const current = { stage: 'listening', id, baseline: id ? undefined : null, sawActive: false };
+    if (asked && asked === id) current.asked = id;
     turn = current;
     keepAwake();
     if (!id) return;
@@ -5529,7 +5649,7 @@ function voiceChat(host) {
   function onStopped() {
     stopListening();
     if (!at('listening')) return;
-    if (!settings.autoSend) {
+    if (!settings.autoSend && !turn.asked) {
       turn.stage = 'dictated';
       turn.dictated = Date.now();
       timer = setTimeout(checkReply, REPLY_CHECK_MS);
@@ -5546,7 +5666,18 @@ function voiceChat(host) {
       const command = text && !busy(mic) && commandFor(text);
       // Your last message before this one tells its reply from the last.
       const known = turn.baseline !== undefined;
-      if (command) {
+      // The answer to Delete chat's question is never sent.
+      if (turn.asked) {
+        if (text && !busy(mic)) {
+          clearComposer(composer);
+          if (isYes(text)) deleteChat(turn.asked);
+          else speak([SAY.kept], false);
+        } else if (waited < (busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
+          timer = setTimeout(trySend, SEND_CHECK_MS);
+        } else {
+          speak([SAY.kept], false);
+        }
+      } else if (command) {
         clearComposer(composer);
         runCommand(command);
       } else if (text && known && send && !send.disabled && !busy(mic)) {
@@ -5573,7 +5704,9 @@ function voiceChat(host) {
   }
 
   // "Stop" presses Canvas's Stop, for a run you talked over; "repeat" reads
-  // the last reply again; "new chat" opens one and listens there.
+  // the last reply again; "new chat" opens one and listens there; "delete
+  // chat" asks whether to, then listens for the answer, even without Listen
+  // again after a reply.
   async function runCommand(command) {
     const current = turn;
     if (command === 'stop') {
@@ -5591,9 +5724,32 @@ function voiceChat(host) {
         .catch(() => null);
       if (turn !== current) return;
       speak(spokenSentences(result?.response ?? ''), true);
+    } else if (command === 'deleteChat') {
+      if (current.id) speak([SAY.askDelete], 'ask');
+      else speak([SAY.nothingToDelete], false);
     } else {
       end();
     }
+  }
+
+  // Deletes the conversation once you've said yes, as Extras' Alt+Delete
+  // does, and opens a new chat.
+  async function deleteChat(id) {
+    const current = turn;
+    const deleted = await host.agentServer
+      .request({ path: `/api/conversations/${id}`, method: 'DELETE' })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (turn !== current) return;
+    if (!deleted) {
+      speak([SAY.notDeleted], false);
+      return;
+    }
+    host.navigate('/conversations');
+    current.id = null;
+    speak([SAY.deleted], false);
   }
 
   // The reply is in once the run that answers your message has stopped:
@@ -5656,10 +5812,11 @@ function voiceChat(host) {
   }
 
   // Reads the sentences, then, after a reply, listens again if you're still
-  // looking at the conversation. Reading something else, such as with a Read
-  // aloud button, ends the turn.
+  // looking at the conversation, or after a question ('ask'), listens for
+  // the answer. Reading something else, such as with a Read aloud button,
+  // ends the turn.
   function speak(sentences, again) {
-    const done = () => (again ? listenAgain() : end());
+    const done = () => (again ? listenAgain(again === 'ask') : end());
     if (!sentences.length || speechProblem()) {
       done();
       return;
@@ -5677,18 +5834,21 @@ function voiceChat(host) {
   }
 
   // Presses the mic, with Send when the mic stops and Listen again after a
-  // reply both on, after the listening chime when it's on, so the chime isn't
-  // heard as you talking.
-  function listenAgain() {
+  // reply both on, or for the answer to a question, after the listening
+  // chime when it's on, so the chime isn't heard as you talking.
+  function listenAgain(ask = false) {
     const { id } = turn;
     end();
-    if (!again()) return;
+    const allowed = () => (ask ? chatting() : again());
+    if (!allowed()) return;
     const press = () => {
       const mic = findMic();
-      if (!again() || document.hidden || openConversationId() !== id) return;
-      if (mic && !mic.disabled && !pressed(mic) && !busy(mic)) mic.click();
+      if (!allowed() || document.hidden || openConversationId() !== id) return;
+      if (!mic || mic.disabled || pressed(mic) || busy(mic)) return;
+      asking = ask ? id : null;
+      mic.click();
     };
-    if (!settings.listeningChime) {
+    if (!again() || !settings.listeningChime) {
       press();
       return;
     }

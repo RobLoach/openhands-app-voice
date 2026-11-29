@@ -230,6 +230,9 @@ export function fakeHost({
     turns,
     finalResponse,
     requests: [],
+    // Conversations deleted, and whether deleting fails.
+    deleted: [],
+    deleteFails: false,
     navigations: [],
     // Each registered page's mount, by id.
     pages: new Map(),
@@ -239,9 +242,15 @@ export function fakeHost({
     },
     navigate: (path) => host.navigations.push(path),
     agentServer: {
-      async request({ path }) {
-        host.requests.push(path);
+      async request({ path, method = 'GET' }) {
+        host.requests.push(method === 'GET' ? path : `${method} ${path}`);
         const url = new URL(path, 'https://agent.test');
+        // DELETE /api/conversations/{id}.
+        if (method === 'DELETE') {
+          if (host.deleteFails) throw new Error('Not found');
+          host.deleted.push(url.pathname.split('/').pop());
+          return { success: true };
+        }
         if (url.pathname.endsWith('/agent_final_response')) {
           return { response: host.finalResponse };
         }

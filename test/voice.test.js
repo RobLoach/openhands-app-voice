@@ -548,6 +548,109 @@ test('"New chat" opens one', async (t) => {
   assert.deepEqual(page.utterances, ['New chat.']);
 });
 
+test('a command that\'s off is sent as a message', async (t) => {
+  const { page } = await voiceChat(t, { autoSend: true, readReplies: true, commandStop: false });
+  let stopped = 0;
+  page.document
+    .querySelector('[data-testid="stop-button"]')
+    .addEventListener('click', () => (stopped += 1));
+  await say(page, 'Stop');
+
+  assert.equal(stopped, 0);
+  assert.deepEqual(page.sent, ['Stop']);
+});
+
+// Your answer to a question, said to the mic it turned on.
+async function answer(page, text) {
+  assert.equal(listening(page), true);
+  page.document.querySelector('[data-testid="chat-input"]').textContent = text;
+  mic(page).click();
+  await flush();
+  await page.wait(100);
+}
+
+const DELETE_ON = { autoSend: true, readReplies: true, listenAgain: false, commandDeleteChat: true };
+const composerText = (page) => page.document.querySelector('[data-testid="chat-input"]').textContent;
+
+test('"Delete chat" is sent as a message while it\'s off, as it is at first', async (t) => {
+  const { page, host } = await voiceChat(t);
+  await say(page, 'Delete chat');
+
+  assert.deepEqual(page.sent, ['Delete chat']);
+  assert.deepEqual(host.deleted, []);
+});
+
+test('"Delete chat" asks, then deletes the chat when you say yes', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete this conversation.');
+  assert.deepEqual(page.utterances, ['Delete this chat? Say yes to delete it.']);
+  assert.equal(composerText(page), '');
+
+  // It listens for the answer, though Listen again after a reply is off.
+  await page.finishSpeaking();
+  await answer(page, 'Yes.');
+  assert.deepEqual(host.deleted, [A]);
+  assert.ok(host.requests.includes(`DELETE /api/conversations/${A}`));
+  assert.deepEqual(host.navigations, ['/conversations']);
+  assert.deepEqual(page.utterances.slice(1), ['Deleted.']);
+  assert.deepEqual(page.sent, []);
+  assert.equal(composerText(page), '');
+
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+});
+
+test('"Delete chat" keeps the chat when you say anything but yes', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+  await page.finishSpeaking();
+  await answer(page, 'No');
+
+  assert.deepEqual(host.deleted, []);
+  assert.deepEqual(host.navigations, []);
+  assert.deepEqual(page.utterances.slice(1), ['Kept it.']);
+  assert.deepEqual(page.sent, []);
+  assert.equal(composerText(page), '');
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+});
+
+test('"Delete chat" keeps the chat when you say nothing', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+  await page.finishSpeaking();
+  await answer(page, '');
+  await page.wait(3000);
+
+  assert.deepEqual(host.deleted, []);
+  assert.deepEqual(page.utterances.slice(1), ['Kept it.']);
+});
+
+test('"Delete chat" says when the chat couldn\'t be deleted', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  host.deleteFails = true;
+  await say(page, 'Delete chat');
+  await page.finishSpeaking();
+  await answer(page, 'yes delete it');
+
+  assert.deepEqual(host.navigations, []);
+  assert.deepEqual(page.utterances.slice(1), ["Couldn't delete this chat."]);
+  assert.deepEqual(page.sent, []);
+});
+
+test('"Delete chat" on a new chat says there\'s none to delete', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  page.navigate('/conversations');
+  await flush();
+  await say(page, 'Delete chat');
+
+  assert.deepEqual(page.utterances, ["There's no chat to delete."]);
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+  assert.deepEqual(host.deleted, []);
+  assert.deepEqual(page.sent, []);
+});
+
 test('keeps the screen awake while a turn goes', async (t) => {
   const { page, host } = await voiceChat(t);
   await say(page, 'Run the tests');

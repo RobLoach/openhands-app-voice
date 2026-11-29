@@ -5,7 +5,7 @@
 
 import { CHIME_MS, closeChimes, playChime, speechProblem } from './audio.js';
 import { COMPOSER, conversationKey, MIC, openConversationId, SEND, STOP } from './canvas.js';
-import { commandFor } from './commands.js';
+import { commandFor, isYes } from './commands.js';
 import { silenceDetector } from './hands-free.js';
 import { spokenSentences } from './sentences.js';
 import { settings } from './settings.js';
@@ -31,6 +31,11 @@ const SAY = {
   error: 'The agent stopped with an error.',
   stuck: 'The agent got stuck.',
   unreachable: "Can't reach the agent.",
+  askDelete: 'Delete this chat? Say yes to delete it.',
+  deleted: 'Deleted.',
+  kept: 'Kept it.',
+  notDeleted: "Couldn't delete this chat.",
+  nothingToDelete: "There's no chat to delete.",
 };
 
 const findMic = () => document.querySelector(MIC);
@@ -50,8 +55,9 @@ function sendButton(mic) {
 // by pressing the mic, or without Listen again after a reply, ends. Without
 // Send when the mic stops, it goes listening → dictated, until you send, →
 // waiting → speaking, and without Read replies aloud, it ends once sent.
-// Pressing a key while it waits or speaks, leaving the conversation or
-// turning both off ends it. Each step that waits checks the turn is still the
+// Delete chat asks first, and listens for one answer, as a turn that's
+// asking. Pressing a key while it waits or speaks, leaving the conversation
+// or turning both off ends it. Each step that waits checks the turn is still the
 // current one after.
 export function voiceChat(host) {
   // Conversations from the Agent Server, by id, as its batch endpoint gives
@@ -70,6 +76,9 @@ export function voiceChat(host) {
   let unlocked = false;
   // The screen's wake lock while a turn goes, as a promise of it.
   let wakeLock = null;
+  // The conversation Delete chat asks about, as the mic is pressed for the
+  // answer.
+  let asking = null;
 
   const chatting = () => settings.autoSend || settings.readReplies;
   const on = () => chatting() || settings.handsFree;
@@ -120,11 +129,14 @@ export function voiceChat(host) {
         if (pressed(mic)) mic.click();
       });
     }
+    const asked = asking;
+    asking = null;
     if (!chatting()) return;
     // Pressing the mic while the reply is read talks over it.
     end();
     const id = openConversationId();
     const current = { stage: 'listening', id, baseline: id ? undefined : null, sawActive: false };
+    if (asked && asked === id) current.asked = id;
     turn = current;
     keepAwake();
     if (!id) return;
@@ -142,7 +154,7 @@ export function voiceChat(host) {
   function onStopped() {
     stopListening();
     if (!at('listening')) return;
-    if (!settings.autoSend) {
+    if (!settings.autoSend && !turn.asked) {
       turn.stage = 'dictated';
       turn.dictated = Date.now();
       timer = setTimeout(checkReply, REPLY_CHECK_MS);
@@ -159,7 +171,18 @@ export function voiceChat(host) {
       const command = text && !busy(mic) && commandFor(text);
       // Your last message before this one tells its reply from the last.
       const known = turn.baseline !== undefined;
-      if (command) {
+      // The answer to Delete chat's question is never sent.
+      if (turn.asked) {
+        if (text && !busy(mic)) {
+          clearComposer(composer);
+          if (isYes(text)) deleteChat(turn.asked);
+          else speak([SAY.kept], false);
+        } else if (waited < (busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
+          timer = setTimeout(trySend, SEND_CHECK_MS);
+        } else {
+          speak([SAY.kept], false);
+        }
+      } else if (command) {
         clearComposer(composer);
         runCommand(command);
       } else if (text && known && send && !send.disabled && !busy(mic)) {
@@ -186,7 +209,9 @@ export function voiceChat(host) {
   }
 
   // "Stop" presses Canvas's Stop, for a run you talked over; "repeat" reads
-  // the last reply again; "new chat" opens one and listens there.
+  // the last reply again; "new chat" opens one and listens there; "delete
+  // chat" asks whether to, then listens for the answer, even without Listen
+  // again after a reply.
   async function runCommand(command) {
     const current = turn;
     if (command === 'stop') {
@@ -204,9 +229,32 @@ export function voiceChat(host) {
         .catch(() => null);
       if (turn !== current) return;
       speak(spokenSentences(result?.response ?? ''), true);
+    } else if (command === 'deleteChat') {
+      if (current.id) speak([SAY.askDelete], 'ask');
+      else speak([SAY.nothingToDelete], false);
     } else {
       end();
     }
+  }
+
+  // Deletes the conversation once you've said yes, as Extras' Alt+Delete
+  // does, and opens a new chat.
+  async function deleteChat(id) {
+    const current = turn;
+    const deleted = await host.agentServer
+      .request({ path: `/api/conversations/${id}`, method: 'DELETE' })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (turn !== current) return;
+    if (!deleted) {
+      speak([SAY.notDeleted], false);
+      return;
+    }
+    host.navigate('/conversations');
+    current.id = null;
+    speak([SAY.deleted], false);
   }
 
   // The reply is in once the run that answers your message has stopped:
@@ -269,10 +317,11 @@ export function voiceChat(host) {
   }
 
   // Reads the sentences, then, after a reply, listens again if you're still
-  // looking at the conversation. Reading something else, such as with a Read
-  // aloud button, ends the turn.
+  // looking at the conversation, or after a question ('ask'), listens for
+  // the answer. Reading something else, such as with a Read aloud button,
+  // ends the turn.
   function speak(sentences, again) {
-    const done = () => (again ? listenAgain() : end());
+    const done = () => (again ? listenAgain(again === 'ask') : end());
     if (!sentences.length || speechProblem()) {
       done();
       return;
@@ -290,18 +339,21 @@ export function voiceChat(host) {
   }
 
   // Presses the mic, with Send when the mic stops and Listen again after a
-  // reply both on, after the listening chime when it's on, so the chime isn't
-  // heard as you talking.
-  function listenAgain() {
+  // reply both on, or for the answer to a question, after the listening
+  // chime when it's on, so the chime isn't heard as you talking.
+  function listenAgain(ask = false) {
     const { id } = turn;
     end();
-    if (!again()) return;
+    const allowed = () => (ask ? chatting() : again());
+    if (!allowed()) return;
     const press = () => {
       const mic = findMic();
-      if (!again() || document.hidden || openConversationId() !== id) return;
-      if (mic && !mic.disabled && !pressed(mic) && !busy(mic)) mic.click();
+      if (!allowed() || document.hidden || openConversationId() !== id) return;
+      if (!mic || mic.disabled || pressed(mic) || busy(mic)) return;
+      asking = ask ? id : null;
+      mic.click();
     };
-    if (!settings.listeningChime) {
+    if (!again() || !settings.listeningChime) {
       press();
       return;
     }

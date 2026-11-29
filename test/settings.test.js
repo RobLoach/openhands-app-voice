@@ -22,6 +22,50 @@ test('lists every switch under its group, off at first but two', async (t) => {
   assert.equal(switchFor(page, 'onDeviceOnly').checked, true);
 });
 
+const COMMAND_KEYS = ['commandStop', 'commandCancel', 'commandRepeat', 'commandNewChat', 'commandDeleteChat'];
+
+test('lists Voice commands in Voice input once Send when the mic stops is on', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  await openSettings(page);
+  const box = page.document.querySelector('[data-testid="voice-voice-commands"]');
+  const section = box.closest('section');
+  assert.equal(section.querySelector('h3').textContent, 'Voice input');
+  // Across both of Voice input's columns, under its own heading and grid.
+  assert.equal(box.parentElement.parentElement, section);
+  assert.ok(box.classList.contains('xl:col-span-2'));
+  assert.equal(box.getAttribute('role'), 'group');
+  const heading = box.querySelector('h4');
+  assert.equal(heading.textContent, 'Voice commands');
+  assert.equal(box.getAttribute('aria-labelledby'), heading.id);
+  assert.ok(box.querySelector(':scope > .grid.xl\\:grid-cols-2'));
+  assert.equal(box.hidden, true);
+  for (const key of COMMAND_KEYS) assert.equal(switchFor(page, key).closest('.grid > div').hidden, true, key);
+
+  switchFor(page, 'autoSend').click();
+  await flush();
+  assert.equal(box.hidden, false);
+  const switches = [...box.querySelectorAll('[role="switch"]')];
+  assert.deepEqual(
+    switches.map((input) => [input.id.slice(6), input.closest('label').textContent.trim(), input.checked]),
+    [
+      ['commandStop', 'Stop', true],
+      ['commandCancel', 'Never mind', true],
+      ['commandRepeat', 'Repeat', true],
+      ['commandNewChat', 'New chat', true],
+      ['commandDeleteChat', 'Delete chat', false],
+    ],
+  );
+  for (const input of switches) assert.equal(input.closest('.grid > div').hidden, false, input.id);
+  assert.equal(hint(page, 'commandDeleteChat'), 'Say "delete chat" to delete this conversation.');
+  assert.equal(hint(page, 'autoSend'), "Send what you say once the mic stops, unless it's a voice command.");
+
+  switchFor(page, 'commandDeleteChat').click();
+  switchFor(page, 'commandStop').click();
+  await flush();
+  assert.equal(stored(page).commandDeleteChat, true);
+  assert.equal(stored(page).commandStop, false);
+});
+
 const hint = (page, key) => page.document.getElementById(`voice-${key}-hint`).textContent;
 const pauseSelect = (page) =>
   page.document.querySelector('[data-testid="voice-pauseBeforeSending-select"]');
@@ -35,7 +79,18 @@ test('lists Voice input, then Voice output, each with its settings in order', as
     [...section.querySelectorAll('[id^="voice-"][id$="-hint"]')].map((hint) => hint.id.slice(6, -5)),
   ]);
   assert.deepEqual(sections, [
-    ['Voice input', ['keyboardShortcut', 'handsFree', 'pauseBeforeSending', 'autoSend', 'listenAgain', 'listeningChime']],
+    [
+      'Voice input',
+      [
+        'keyboardShortcut',
+        'handsFree',
+        'pauseBeforeSending',
+        'autoSend',
+        'listenAgain',
+        'listeningChime',
+        ...COMMAND_KEYS,
+      ],
+    ],
     ['Voice output', ['onDeviceOnly', 'readReplies', 'readAloud', 'voice', 'readingSpeed', 'volume']],
   ]);
   // Two to a row on wide screens, a wide one with a row to itself.
