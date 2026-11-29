@@ -34,11 +34,15 @@ export const SWITCHES = [
     label: 'Pause length',
     description: 'How long to wait before the mic stops.',
     needs: ['handsFree'],
-    // Choices as [value, label, the pause in ms].
+    // Choices as [value, label, the pause in ms]. Short, medium and long
+    // keep the values they were first saved as.
     options: [
-      ['short', 'Short (1.5 s)', 1500],
-      ['medium', 'Medium (3 s)', 3000],
-      ['long', 'Long (5 s)', 5000],
+      ['1s', '1 second', 1000],
+      ['short', '1.5 seconds', 1500],
+      ['2s', '2 seconds', 2000],
+      ['medium', '3 seconds', 3000],
+      ['4s', '4 seconds', 4000],
+      ['long', '5 seconds', 5000],
     ],
     default: 'medium',
   },

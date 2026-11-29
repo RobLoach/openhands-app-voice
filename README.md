@@ -12,7 +12,7 @@ The settings page lists these under a heading for each group, laid out as Canvas
 | :-- | :-- |
 | **Keyboard shortcut** | Lets <kbd>Alt</kbd>+<kbd>V</kbd> start or stop Canvas's mic, as listed below. |
 | **Stop the mic when I pause** | Stops Canvas's mic once you stop talking, or after 10 seconds of silence. With Send when the mic stops, Read replies aloud and Listen again after a reply on too (as it is by default), you never have to tap it. |
-| **Pause length** | How long to wait before the mic stops: Short (1.5 s), Medium (3 s, the default) or Long (5 s). |
+| **Pause length** | How long to wait before the mic stops: 1, 1.5, 2, 3 (the default), 4 or 5 seconds. |
 | **Send when the mic stops** | After you speak a message with Canvas's mic, sends it, unless it's one of the voice commands below that's on. |
 | **Listen again after a reply** | On by default. With Send when the mic stops on, turns Canvas's mic back on once the agent replies, after reading the reply when Read replies aloud is on. Turn it off to speak one message at a time. |
 | **Listening chime** | With Send when the mic stops and Listen again after a reply on, plays a short chime when Canvas listens again after a reply, so you know when to talk. |

@@ -131,7 +131,7 @@ test('offers Pause length under Stop the mic when I pause, Medium at first', asy
   assert.equal(select.disabled, false);
   assert.deepEqual(
     [...select.options].map((option) => option.textContent),
-    ['Short (1.5 s)', 'Medium (3 s)', 'Long (5 s)'],
+    ['1 second', '1.5 seconds', '2 seconds', '3 seconds', '4 seconds', '5 seconds'],
   );
   assert.equal(hint(page, 'pauseBeforeSending'), 'How long to wait before the mic stops.');
   const cell = (control) => control.closest('section > .grid > div');

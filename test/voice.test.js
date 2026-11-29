@@ -739,7 +739,7 @@ test('Stop the mic when I pause stops the mic once you stop talking for 3 second
   assert.equal(page.micStreams, 0);
 });
 
-test('Stop the mic when I pause stops the mic after 1.5 seconds with a Short pause', async (t) => {
+test('Stop the mic when I pause stops the mic after 1.5 seconds', async (t) => {
   const { page } = await voiceChat(t, { handsFree: true, pauseBeforeSending: 'short' });
   await talk(page);
   await elapse(page, 1000);
@@ -749,7 +749,16 @@ test('Stop the mic when I pause stops the mic after 1.5 seconds with a Short pau
   assert.equal(page.micStreams, 0);
 });
 
-test('Stop the mic when I pause waits 5 seconds with a Long pause', async (t) => {
+test('Stop the mic when I pause stops the mic after 1 second', async (t) => {
+  const { page } = await voiceChat(t, { handsFree: true, pauseBeforeSending: '1s' });
+  await talk(page);
+  await elapse(page, 800);
+  assert.equal(listening(page), true);
+  await elapse(page, 400);
+  assert.equal(listening(page), false);
+});
+
+test('Stop the mic when I pause waits 5 seconds', async (t) => {
   const { page } = await voiceChat(t, { handsFree: true, pauseBeforeSending: 'long' });
   await talk(page);
   await elapse(page, 4800);
