@@ -40,11 +40,15 @@ function sentencesOf(text) {
 }
 
 // A reply as speech: Markdown stripped, code left on screen, and lines,
-// such as list items and headings, as separate sentences.
-export const spokenSentences = (markdown) =>
-  plainText(markdown.replace(/```[\s\S]*?(?:```|$)/g, ' The code is in the chat. '), MAX_SPOKEN)
-    .split('\n')
-    .flatMap(sentencesOf);
+// such as list items and headings, as separate sentences. A cut reply ends
+// by pointing to the chat, rather than with plainText's trailing ellipsis.
+export function spokenSentences(markdown) {
+  const text = markdown.replace(/```[\s\S]*?(?:```|$)/g, ' The code is in the chat. ');
+  const spoken = plainText(text, MAX_SPOKEN);
+  const cut = spoken !== plainText(text, Infinity);
+  const sentences = (cut ? spoken.slice(0, -1) : spoken).split('\n').flatMap(sentencesOf);
+  return cut ? [...sentences, 'The rest is in the chat.'] : sentences;
+}
 
 // One of the agent's messages on the page as speech, read in full, with
 // paragraphs, items and cells as separate sentences.

@@ -177,6 +177,17 @@ test('reads a long sentence without commas in pieces, broken at spaces', async (
   assert.equal(page.utterances.join(' '), LONG.replaceAll(',', ''));
 });
 
+test('reads a long reply in part, pointing to the chat for the rest', async (t) => {
+  const { page, host } = await voiceChat(t);
+  host.finalResponse = Array.from({ length: 110 }, (_, i) => `This is sentence number ${i + 10}.`).join(' ');
+  assert.ok(host.finalResponse.length > 3000);
+  await say(page, 'Explain');
+  await reply(page, host);
+
+  assert.equal(page.utterances.at(-1), 'The rest is in the chat.');
+  for (const sentence of page.utterances) assert.doesNotMatch(sentence, /…/);
+});
+
 test('says when the agent needs your confirmation, without listening again', async (t) => {
   const { page, host } = await voiceChat(t);
   await say(page, 'Delete the branch');
