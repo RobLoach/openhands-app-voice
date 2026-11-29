@@ -11,11 +11,19 @@ import { requestMic, speechProblem } from './audio.js';
 export const SWITCH_GROUPS = ['Talking', 'Reading aloud'];
 export const SWITCHES = [
   {
-    key: 'voiceChat',
+    key: 'autoSend',
     group: 'Talking',
-    label: 'Voice chat',
+    label: 'Send when the mic stops',
     description:
-      "After you use the mic, send your message, read the agent's reply aloud, then listen again.",
+      'Send what you say as soon as the mic stops. Say "stop", "repeat" or "new chat" to control the agent.',
+    check: speechProblem,
+  },
+  {
+    key: 'readReplies',
+    group: 'Talking',
+    label: 'Read replies aloud',
+    description:
+      "Read the agent's reply aloud after a message you spoke. With both on, Canvas listens again after reading.",
     check: speechProblem,
   },
   {
@@ -29,7 +37,7 @@ export const SWITCHES = [
     key: 'listeningChime',
     group: 'Talking',
     label: 'Listening chime',
-    description: 'Play a short chime when Voice chat turns the mic back on, so you know when to talk.',
+    description: 'Play a short chime when Canvas listens again after reading a reply, so you know when to talk.',
   },
   {
     key: 'keyboardShortcut',
@@ -99,9 +107,11 @@ const DEFAULT_SETTINGS = Object.fromEntries(
 export let settings = DEFAULT_SETTINGS;
 
 // Each switch's stored value, or its default where there's none, or it's
-// not one of its choices.
+// not one of its choices. Voice chat was Send when the mic stops and Read
+// replies aloud as one switch.
 export function loadSettings() {
-  const stored = readJson(STORAGE_KEY, {});
+  let stored = readJson(STORAGE_KEY, {});
+  if (stored?.voiceChat === true) stored = { autoSend: true, readReplies: true, ...stored };
   settings = Object.fromEntries(
     SWITCHES.map((item) => {
       const value = stored?.[item.key];

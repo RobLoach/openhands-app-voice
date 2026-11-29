@@ -1,6 +1,6 @@
-// Voice chat and Hands-free: after you speak a message with Canvas's mic,
-// send it, read the agent's reply aloud and listen again, and stop the mic
-// once you stop talking.
+// Send when the mic stops, Read replies aloud and Hands-free: after you
+// speak a message with Canvas's mic, send it, read the agent's reply aloud,
+// and with both, listen again, and stop the mic once you stop talking.
 
 import { CHIME_MS, closeChimes, playChime, speechProblem } from './audio.js';
 import { COMPOSER, conversationKey, MIC, openConversationId, SEND, STOP } from './canvas.js';
@@ -19,6 +19,8 @@ const REPLY_CHECK_MS = 2000;
 const SEND_CHECK_MS = 100;
 const SEND_TIMEOUT_MS = 3000;
 const TRANSCRIBE_TIMEOUT_MS = 30000;
+// How long to wait for you to send what you said yourself.
+const DICTATED_TIMEOUT_MS = 300000;
 // How many checks for the reply can fail in a row before giving up on it.
 const FAILED_CHECKS = 5;
 
@@ -44,8 +46,10 @@ function sendButton(mic) {
 }
 
 // A turn goes listening → sending → waiting → speaking, then listens again
-// by pressing the mic. Pressing a key, leaving the conversation or turning
-// Voice chat off ends it. Each step that waits checks the turn is still the
+// by pressing the mic. Without Send when the mic stops, it goes listening →
+// dictated, until you send, → waiting → speaking, and without Read replies
+// aloud, it ends once sent. Pressing a key while it waits or speaks, leaving
+// the conversation or turning both off ends it. Each step that waits checks the turn is still the
 // current one after.
 export function voiceChat(host) {
   // Conversations from the Agent Server, by id, as its batch endpoint gives
@@ -65,7 +69,8 @@ export function voiceChat(host) {
   // The screen's wake lock while a turn goes, as a promise of it.
   let wakeLock = null;
 
-  const on = () => settings.voiceChat || settings.handsFree;
+  const chatting = () => settings.autoSend || settings.readReplies;
+  const on = () => chatting() || settings.handsFree;
   const at = (stage) => turn?.stage === stage;
 
   // Ends the turn, and stops whatever's read aloud, such as its reply.
@@ -109,7 +114,7 @@ export function voiceChat(host) {
         if (pressed(mic)) mic.click();
       });
     }
-    if (!settings.voiceChat) return;
+    if (!chatting()) return;
     // Pressing the mic while the reply is read talks over it.
     end();
     const id = openConversationId();
@@ -127,10 +132,16 @@ export function voiceChat(host) {
       });
   }
 
-  // Once what you said is in the message box, send it.
+  // Once what you said is in the message box, send it, or wait for you to.
   function onStopped() {
     stopListening();
     if (!at('listening')) return;
+    if (!settings.autoSend) {
+      turn.stage = 'dictated';
+      turn.dictated = Date.now();
+      timer = setTimeout(checkReply, REPLY_CHECK_MS);
+      return;
+    }
     turn.stage = 'sending';
     const started = Date.now();
     const trySend = () => {
@@ -147,6 +158,10 @@ export function voiceChat(host) {
         runCommand(command);
       } else if (text && known && send && !send.disabled && !busy(mic)) {
         send.click();
+        if (!settings.readReplies) {
+          end();
+          return;
+        }
         turn.stage = 'waiting';
         timer = setTimeout(checkReply, REPLY_CHECK_MS);
       } else if (waited < (busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
@@ -192,6 +207,10 @@ export function voiceChat(host) {
   // the run was seen going, or the agent has added to the conversation since
   // your message.
   async function checkReply() {
+    if (!settings.readReplies) {
+      end();
+      return;
+    }
     const current = turn;
     current.id ??= openConversationId();
     let failed = false;
@@ -214,6 +233,11 @@ export function voiceChat(host) {
     const answered =
       !!message && current.baseline !== undefined && message !== current.baseline;
     const running = ACTIVE_STATUSES.has(status);
+    if (answered && current.stage === 'dictated') current.stage = 'waiting';
+    if (current.stage === 'dictated' && Date.now() - current.dictated >= DICTATED_TIMEOUT_MS) {
+      end();
+      return;
+    }
     if (answered && running) current.sawActive = true;
     const agentActed = !!info?.leaf_event_id && info.leaf_event_id !== message;
     const needsYou = status === 'waiting_for_confirmation';
@@ -255,14 +279,17 @@ export function voiceChat(host) {
     });
   }
 
-  // Presses the mic, after the listening chime when it's on, so the chime
-  // isn't heard as you talking.
+  // Presses the mic, with both Send when the mic stops and Read replies
+  // aloud on, after the listening chime when it's on, so the chime isn't
+  // heard as you talking.
   function listenAgain() {
     const { id } = turn;
     end();
+    const again = () => settings.autoSend && settings.readReplies;
+    if (!again()) return;
     const press = () => {
       const mic = findMic();
-      if (!settings.voiceChat || document.hidden || openConversationId() !== id) return;
+      if (!again() || document.hidden || openConversationId() !== id) return;
       if (mic && !mic.disabled && !pressed(mic) && !busy(mic)) mic.click();
     };
     if (!settings.listeningChime) {
@@ -278,7 +305,7 @@ export function voiceChat(host) {
   // voice replies will be read in: never an online one while Keep voice on
   // this device is on.
   function onPointerDown(event) {
-    if (unlocked || !settings.voiceChat || !event.target?.closest?.(MIC)) return;
+    if (unlocked || !chatting() || !event.target?.closest?.(MIC)) return;
     if (speechProblem()) return;
     unlocked = true;
     read(['']);
@@ -335,7 +362,7 @@ export function voiceChat(host) {
     refresh() {
       listen(on());
       if (!settings.handsFree) stopListening();
-      if (!settings.voiceChat && turn) end();
+      if (!chatting() && turn) end();
     },
     onDomChange() {
       if (listening) onMicChange();

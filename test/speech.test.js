@@ -181,7 +181,7 @@ test('keeps focus on a voice when the page redraws', async (t) => {
   const radio = () =>
     page.document.querySelector('[data-testid="voice-voice-radio"][value="Daniel"]');
   radio().focus();
-  await page.changeSettings({ voiceChat: true });
+  await page.changeSettings({ autoSend: true, readReplies: true });
 
   assert.equal(page.document.activeElement, radio());
   assert.ok(radio().isConnected);

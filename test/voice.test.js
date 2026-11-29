@@ -26,7 +26,7 @@ const ON_DEVICE = [
   { name: 'English (America)', lang: 'en-US', voiceURI: 'en-us', localService: true, default: true },
 ];
 
-async function voiceChat(t, settings = { voiceChat: true }, voices = ON_DEVICE) {
+async function voiceChat(t, settings = { autoSend: true, readReplies: true }, voices = ON_DEVICE) {
   const { page, host } = await start(t, {
     path: `/conversations/${A}`,
     body: CHAT,
@@ -84,6 +84,56 @@ test('sends what you said, reads the reply aloud, then listens again', async (t)
   assert.deepEqual(page.utterances, ['Done.', 'All tests pass.']);
   assert.equal(listening(page), false);
 
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+});
+
+test('with only Send when the mic stops, sends what you said and reads nothing', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true });
+  await say(page, 'Run the tests');
+  assert.deepEqual(page.sent, ['Run the tests']);
+
+  await reply(page, host);
+  assert.deepEqual(page.utterances, []);
+  assert.equal(listening(page), false);
+  assert.equal(page.wakeLocks, 0);
+});
+
+test('with only Read replies aloud, waits for you to send, reads the reply, and stops', async (t) => {
+  const { page, host } = await voiceChat(t, { readReplies: true });
+  await say(page, 'Run the tests');
+  await page.wait(4000);
+  assert.deepEqual(page.sent, []);
+  assert.equal(page.document.querySelector('[data-testid="chat-input"]').textContent, 'Run the tests');
+
+  page.document.querySelector('[data-testid="submit-button"]').click();
+  await reply(page, host);
+  assert.deepEqual(page.utterances, ['Done.', 'All tests pass.']);
+
+  await page.finishSpeaking();
+  await page.wait(1000);
+  assert.equal(listening(page), false);
+});
+
+test('with only Read replies aloud, stops waiting for a message you never send', async (t) => {
+  const { page, host } = await voiceChat(t, { readReplies: true });
+  await say(page, 'Run the tests');
+  await page.wait(300000);
+  await page.wait(2000);
+  assert.equal(page.wakeLocks, 0);
+
+  page.document.querySelector('[data-testid="submit-button"]').click();
+  await reply(page, host);
+  assert.deepEqual(page.utterances, []);
+});
+
+test('turns an old Voice chat setting into both of its switches', async (t) => {
+  const { page, host } = await voiceChat(t, { voiceChat: true });
+  await say(page, 'Run the tests');
+  assert.deepEqual(page.sent, ['Run the tests']);
+
+  await reply(page, host);
+  assert.deepEqual(page.utterances, ['Done.', 'All tests pass.']);
   await page.finishSpeaking();
   assert.equal(listening(page), true);
 });
@@ -288,7 +338,7 @@ test("doesn't send when you said nothing", async (t) => {
   assert.deepEqual(page.sent, []);
 });
 
-test('leaves the mic alone when Voice chat is off', async (t) => {
+test('leaves the mic alone when Send when the mic stops and Read replies aloud are off', async (t) => {
   const { page } = await voiceChat(t, { wideChat: true });
   await say(page, 'Run the tests');
   await page.wait(5000);
@@ -571,7 +621,7 @@ test('Read aloud buttons go with the app, and come back working', async (t) => {
 });
 
 test('plays the listening chime, then listens again', async (t) => {
-  const { page, host } = await voiceChat(t, { voiceChat: true, listeningChime: true, volume: '0.5' });
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, listeningChime: true, volume: '0.5' });
   await say(page, 'Run the tests');
   await reply(page, host);
   await page.finishSpeaking();
@@ -608,7 +658,7 @@ test('lets the browser speak on the first press of the mic, in a voice on this d
 });
 
 test('says nothing on the first press of the mic when only online voices could', async (t) => {
-  const { page } = await voiceChat(t, { voiceChat: true }, [
+  const { page } = await voiceChat(t, { autoSend: true, readReplies: true }, [
     { name: 'Google US English', lang: 'en-US', voiceURI: 'Google US English', localService: false },
   ]);
   pressMic(page);
@@ -617,7 +667,7 @@ test('says nothing on the first press of the mic when only online voices could',
 });
 
 test('a Read aloud button ends the turn whose reply it talks over', async (t) => {
-  const { page, host } = await voiceChat(t, { voiceChat: true, readAloud: true });
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, readAloud: true });
   await say(page, 'Run the tests');
   await reply(page, host);
   page.document.querySelector('[data-voice-read-aloud]').click();
@@ -629,7 +679,7 @@ test('a Read aloud button ends the turn whose reply it talks over', async (t) =>
 });
 
 test("a reply read aloud resets the Read aloud button it talks over", async (t) => {
-  const { page, host } = await voiceChat(t, { voiceChat: true, readAloud: true });
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, readAloud: true });
   await say(page, 'Run the tests');
   const button = page.document.querySelector('[data-voice-read-aloud]');
   button.click();

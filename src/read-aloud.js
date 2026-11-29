@@ -1,6 +1,6 @@
 // Read aloud buttons: a button beside the copy button on the agent's
 // messages that reads the message aloud, or stops reading it, as Esc does.
-// Anything else read aloud, such as a Voice chat reply, stops it too.
+// Anything else read aloud, such as a reply read after you speak, stops it too.
 
 import { el, OWN_ATTR } from './dom.js';
 import { AGENT_MESSAGE } from './canvas.js';

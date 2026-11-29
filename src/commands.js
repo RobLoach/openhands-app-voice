@@ -1,4 +1,4 @@
-// Spoken commands: things you can say to Voice chat instead of a message.
+// Spoken commands: things you can say to Send when the mic stops.
 
 // Things you can say instead of a message, as what Canvas heard, without
 // punctuation, gives them.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { activateExtension, fakeHost, flush, openSettings, setupPage } from './helpers.js';
 
 const SETTINGS_URL = 'https://canvas.test/extensions/openhands-app-voice/settings';
-const SWITCH_KEYS = ['voiceChat', 'handsFree', 'listeningChime', 'keyboardShortcut', 'readAloud'];
+const SWITCH_KEYS = ['autoSend', 'readReplies', 'handsFree', 'listeningChime', 'keyboardShortcut', 'readAloud'];
 const switchFor = (page, key) =>
   page.document.querySelector(`[data-testid="voice-${key}-switch"]`);
 const stored = (page) =>
@@ -39,9 +39,9 @@ test('saves a switch, and Reset settings puts them all back', async (t) => {
 test('shows settings changed in another tab', async (t) => {
   const page = setupPage(t, { url: SETTINGS_URL });
   await openSettings(page);
-  await page.changeSettings({ voiceChat: true });
+  await page.changeSettings({ autoSend: true, readReplies: true });
 
-  assert.equal(switchFor(page, 'voiceChat').checked, true);
+  assert.equal(switchFor(page, 'autoSend').checked, true);
 });
 
 test('leaves Alt+V alone while the Keyboard shortcut is off', async (t) => {

@@ -53,7 +53,7 @@ export function activate(host) {
     // any the browser finds later, which the settings page then lists.
     {
       refresh() {
-        if (settings.voiceChat || settings.readAloud) loadVoices();
+        if (settings.autoSend || settings.readReplies || settings.readAloud) loadVoices();
       },
       dispose() {
         unwatchVoices();

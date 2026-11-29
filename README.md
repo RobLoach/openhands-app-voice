@@ -8,9 +8,10 @@ An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the age
 
 | Name | What it does |
 | :-- | :-- |
-| **Voice chat** | After you speak a message with Canvas's mic, sends it, reads the agent's reply aloud, then turns the mic back on for your next message, keeping a phone's screen awake meanwhile. Code stays in the chat rather than being read out, and it tells you when the agent needs your confirmation or stops with an error. Say "stop" to press Canvas's Stop, "never mind" to send nothing, "repeat that" to hear the last reply again, or "new chat" to start one. Pressing a key or opening another conversation stops it. |
-| **Hands-free** | Stops Canvas's mic once you stop talking, or after 10 seconds of silence, so with Voice chat you never have to tap it. |
-| **Listening chime** | Plays a short chime when Voice chat turns the mic back on, so you know when to talk. |
+| **Send when the mic stops** | After you speak a message with Canvas's mic, sends it. Say "stop" to press Canvas's Stop, "never mind" to send nothing, "repeat that" to hear the last reply again, or "new chat" to start one. |
+| **Read replies aloud** | After you speak a message with Canvas's mic and it's sent, by you or by Send when the mic stops, reads the agent's reply aloud, keeping a phone's screen awake meanwhile. Code stays in the chat rather than being read out, and it tells you when the agent needs your confirmation or stops with an error. With Send when the mic stops on too, it then turns the mic back on for your next message. Pressing a key while it waits or reads, or opening another conversation, stops it. |
+| **Hands-free** | Stops Canvas's mic once you stop talking, or after 10 seconds of silence, so with Send when the mic stops and Read replies aloud you never have to tap it. |
+| **Listening chime** | Plays a short chime when Canvas listens again after reading a reply, so you know when to talk. |
 | **Keyboard shortcut** | <kbd>Alt</kbd>+<kbd>V</kbd> starts or stops Canvas's mic, from the message box too. |
 
 ### Reading aloud
@@ -37,7 +38,7 @@ Voice is checked against Agent Canvas with OpenHands Agent Server 1.59. It needs
 5. **Enable** the Voice app
 6. Open **Customize > Voice**, under Apps, and turn on the features you want
 
-Voice chat uses Canvas's own mic. Without a **Voice input** server under Canvas's **Settings**, it uses your browser's speech recognition: with **Keep voice on this device** on, only Chrome 139 and later's on-device recognition, and otherwise, in Chrome, Google's. A [Whisper-compatible server](https://github.com/hwdsl2/scribecrate) of your own, under **Settings > Voice input**, keeps it on your network and works in Firefox too.
+Send when the mic stops and Read replies aloud use Canvas's own mic. Without a **Voice input** server under Canvas's **Settings**, it uses your browser's speech recognition: with **Keep voice on this device** on, only Chrome 139 and later's on-device recognition, and otherwise, in Chrome, Google's. A [Whisper-compatible server](https://github.com/hwdsl2/scribecrate) of your own, under **Settings > Voice input**, keeps it on your network and works in Firefox too.
 
 ## Development
 
@@ -47,7 +48,7 @@ Voice chat uses Canvas's own mic. Without a **Voice input** server under Canvas'
 - Canvas has no app API for its mic, chat or menus. The app works with Canvas's markup directly (its mic, message box, send and stop buttons, the agent's messages and Customize's menu), by the test ids in [`src/canvas.js`](src/canvas.js), so an OpenHands update that changes them can break a feature. A few seconds after you open a conversation or a Customize page, the app checks the ones that should be there are (the message box, send button, mic and Customize's menu), and the settings page warns about any it couldn't find.
 - To keep Canvas's mic on your device, Keep voice on this device replaces the browser's `SpeechRecognition` and `webkitSpeechRecognition` with ones that start with `processLocally` set, or not at all where it can't be, while it's on. It reads Canvas's Voice input settings from `localStorage` (`openhands-transcription-endpoint`) to tell when Canvas sends what you say to your own server instead.
 - Settings, and the parts of Canvas the app couldn't find, are kept in the browser's `localStorage`, under `openhands-voice:settings` and `:canvas`, so they're per browser rather than per backend.
-- While Voice chat waits for a reply, it asks the Agent Server about that one conversation every 2 seconds. Hands-free opens a second stream from the mic to hear when you've stopped talking, as Canvas's mic gives no sign of it.
+- While Read replies aloud waits for you to send or for a reply, it asks the Agent Server about that one conversation every 2 seconds. Hands-free opens a second stream from the mic to hear when you've stopped talking, as Canvas's mic gives no sign of it.
 
 ### Tests
 

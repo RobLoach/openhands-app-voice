@@ -25,7 +25,7 @@ function writeJson(key, value) {
   }
 }
 
-// What Voice chat, Hands-free and Read aloud buttons need from the browser,
+// What Read replies aloud, Hands-free and Read aloud buttons need from the browser,
 // and the listening chime.
 
 // Two short rising tones, made on the fly so the app needs no sound file,
@@ -87,11 +87,19 @@ async function requestMic() {
 const SWITCH_GROUPS = ['Talking', 'Reading aloud'];
 const SWITCHES = [
   {
-    key: 'voiceChat',
+    key: 'autoSend',
     group: 'Talking',
-    label: 'Voice chat',
+    label: 'Send when the mic stops',
     description:
-      "After you use the mic, send your message, read the agent's reply aloud, then listen again.",
+      'Send what you say as soon as the mic stops. Say "stop", "repeat" or "new chat" to control the agent.',
+    check: speechProblem,
+  },
+  {
+    key: 'readReplies',
+    group: 'Talking',
+    label: 'Read replies aloud',
+    description:
+      "Read the agent's reply aloud after a message you spoke. With both on, Canvas listens again after reading.",
     check: speechProblem,
   },
   {
@@ -105,7 +113,7 @@ const SWITCHES = [
     key: 'listeningChime',
     group: 'Talking',
     label: 'Listening chime',
-    description: 'Play a short chime when Voice chat turns the mic back on, so you know when to talk.',
+    description: 'Play a short chime when Canvas listens again after reading a reply, so you know when to talk.',
   },
   {
     key: 'keyboardShortcut',
@@ -175,9 +183,11 @@ const DEFAULT_SETTINGS = Object.fromEntries(
 let settings = DEFAULT_SETTINGS;
 
 // Each switch's stored value, or its default where there's none, or it's
-// not one of its choices.
+// not one of its choices. Voice chat was Send when the mic stops and Read
+// replies aloud as one switch.
 function loadSettings() {
-  const stored = readJson(STORAGE_KEY, {});
+  let stored = readJson(STORAGE_KEY, {});
+  if (stored?.voiceChat === true) stored = { autoSend: true, readReplies: true, ...stored };
   settings = Object.fromEntries(
     SWITCHES.map((item) => {
       const value = stored?.[item.key];
@@ -5012,7 +5022,7 @@ function settingsPage(host, onChange) {
   };
 }
 
-// Spoken commands: things you can say to Voice chat instead of a message.
+// Spoken commands: things you can say to Send when the mic stops.
 
 // Things you can say instead of a message, as what Canvas heard, without
 // punctuation, gives them.
@@ -5212,9 +5222,9 @@ function messageSentences(article) {
   return copy.textContent.split(/\n+/).flatMap((line) => sentencesOf(line.replace(/\s+/g, ' ')));
 }
 
-// Voice chat and Hands-free: after you speak a message with Canvas's mic,
-// send it, read the agent's reply aloud and listen again, and stop the mic
-// once you stop talking.
+// Send when the mic stops, Read replies aloud and Hands-free: after you
+// speak a message with Canvas's mic, send it, read the agent's reply aloud,
+// and with both, listen again, and stop the mic once you stop talking.
 
 
 // A run's statuses while it goes.
@@ -5226,6 +5236,8 @@ const REPLY_CHECK_MS = 2000;
 const SEND_CHECK_MS = 100;
 const SEND_TIMEOUT_MS = 3000;
 const TRANSCRIBE_TIMEOUT_MS = 30000;
+// How long to wait for you to send what you said yourself.
+const DICTATED_TIMEOUT_MS = 300000;
 // How many checks for the reply can fail in a row before giving up on it.
 const FAILED_CHECKS = 5;
 
@@ -5251,8 +5263,10 @@ function sendButton(mic) {
 }
 
 // A turn goes listening → sending → waiting → speaking, then listens again
-// by pressing the mic. Pressing a key, leaving the conversation or turning
-// Voice chat off ends it. Each step that waits checks the turn is still the
+// by pressing the mic. Without Send when the mic stops, it goes listening →
+// dictated, until you send, → waiting → speaking, and without Read replies
+// aloud, it ends once sent. Pressing a key while it waits or speaks, leaving
+// the conversation or turning both off ends it. Each step that waits checks the turn is still the
 // current one after.
 function voiceChat(host) {
   // Conversations from the Agent Server, by id, as its batch endpoint gives
@@ -5272,7 +5286,8 @@ function voiceChat(host) {
   // The screen's wake lock while a turn goes, as a promise of it.
   let wakeLock = null;
 
-  const on = () => settings.voiceChat || settings.handsFree;
+  const chatting = () => settings.autoSend || settings.readReplies;
+  const on = () => chatting() || settings.handsFree;
   const at = (stage) => turn?.stage === stage;
 
   // Ends the turn, and stops whatever's read aloud, such as its reply.
@@ -5316,7 +5331,7 @@ function voiceChat(host) {
         if (pressed(mic)) mic.click();
       });
     }
-    if (!settings.voiceChat) return;
+    if (!chatting()) return;
     // Pressing the mic while the reply is read talks over it.
     end();
     const id = openConversationId();
@@ -5334,10 +5349,16 @@ function voiceChat(host) {
       });
   }
 
-  // Once what you said is in the message box, send it.
+  // Once what you said is in the message box, send it, or wait for you to.
   function onStopped() {
     stopListening();
     if (!at('listening')) return;
+    if (!settings.autoSend) {
+      turn.stage = 'dictated';
+      turn.dictated = Date.now();
+      timer = setTimeout(checkReply, REPLY_CHECK_MS);
+      return;
+    }
     turn.stage = 'sending';
     const started = Date.now();
     const trySend = () => {
@@ -5354,6 +5375,10 @@ function voiceChat(host) {
         runCommand(command);
       } else if (text && known && send && !send.disabled && !busy(mic)) {
         send.click();
+        if (!settings.readReplies) {
+          end();
+          return;
+        }
         turn.stage = 'waiting';
         timer = setTimeout(checkReply, REPLY_CHECK_MS);
       } else if (waited < (busy(mic) ? TRANSCRIBE_TIMEOUT_MS : SEND_TIMEOUT_MS)) {
@@ -5399,6 +5424,10 @@ function voiceChat(host) {
   // the run was seen going, or the agent has added to the conversation since
   // your message.
   async function checkReply() {
+    if (!settings.readReplies) {
+      end();
+      return;
+    }
     const current = turn;
     current.id ??= openConversationId();
     let failed = false;
@@ -5421,6 +5450,11 @@ function voiceChat(host) {
     const answered =
       !!message && current.baseline !== undefined && message !== current.baseline;
     const running = ACTIVE_STATUSES.has(status);
+    if (answered && current.stage === 'dictated') current.stage = 'waiting';
+    if (current.stage === 'dictated' && Date.now() - current.dictated >= DICTATED_TIMEOUT_MS) {
+      end();
+      return;
+    }
     if (answered && running) current.sawActive = true;
     const agentActed = !!info?.leaf_event_id && info.leaf_event_id !== message;
     const needsYou = status === 'waiting_for_confirmation';
@@ -5462,14 +5496,17 @@ function voiceChat(host) {
     });
   }
 
-  // Presses the mic, after the listening chime when it's on, so the chime
-  // isn't heard as you talking.
+  // Presses the mic, with both Send when the mic stops and Read replies
+  // aloud on, after the listening chime when it's on, so the chime isn't
+  // heard as you talking.
   function listenAgain() {
     const { id } = turn;
     end();
+    const again = () => settings.autoSend && settings.readReplies;
+    if (!again()) return;
     const press = () => {
       const mic = findMic();
-      if (!settings.voiceChat || document.hidden || openConversationId() !== id) return;
+      if (!again() || document.hidden || openConversationId() !== id) return;
       if (mic && !mic.disabled && !pressed(mic) && !busy(mic)) mic.click();
     };
     if (!settings.listeningChime) {
@@ -5485,7 +5522,7 @@ function voiceChat(host) {
   // voice replies will be read in: never an online one while Keep voice on
   // this device is on.
   function onPointerDown(event) {
-    if (unlocked || !settings.voiceChat || !event.target?.closest?.(MIC)) return;
+    if (unlocked || !chatting() || !event.target?.closest?.(MIC)) return;
     if (speechProblem()) return;
     unlocked = true;
     read(['']);
@@ -5542,7 +5579,7 @@ function voiceChat(host) {
     refresh() {
       listen(on());
       if (!settings.handsFree) stopListening();
-      if (!settings.voiceChat && turn) end();
+      if (!chatting() && turn) end();
     },
     onDomChange() {
       if (listening) onMicChange();
@@ -5556,7 +5593,7 @@ function voiceChat(host) {
 
 // Read aloud buttons: a button beside the copy button on the agent's
 // messages that reads the message aloud, or stops reading it, as Esc does.
-// Anything else read aloud, such as a Voice chat reply, stops it too.
+// Anything else read aloud, such as a reply read after you speak, stops it too.
 
 
 const READ_ALOUD_ATTR = 'data-voice-read-aloud';
@@ -5723,7 +5760,7 @@ function activate(host) {
     // any the browser finds later, which the settings page then lists.
     {
       refresh() {
-        if (settings.voiceChat || settings.readAloud) loadVoices();
+        if (settings.autoSend || settings.readReplies || settings.readAloud) loadVoices();
       },
       dispose() {
         unwatchVoices();
