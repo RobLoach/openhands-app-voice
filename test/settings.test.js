@@ -117,7 +117,7 @@ test('lists Voice input, then Voice output, each with its settings in order', as
   assert.equal(cell('autoSend').nextElementSibling, cell('listenAgain'));
 });
 
-test('offers Pause before sending under Hands-free, Medium at first', async (t) => {
+test('offers Pause length under Stop the mic when I pause, Medium at first', async (t) => {
   const page = setupPage(t, { url: SETTINGS_URL, settings: { handsFree: true } });
   await openSettings(page);
   const select = pauseSelect(page);
@@ -127,7 +127,7 @@ test('offers Pause before sending under Hands-free, Medium at first', async (t) 
     [...select.options].map((option) => option.textContent),
     ['Short (1.5 s)', 'Medium (3 s)', 'Long (5 s)'],
   );
-  assert.equal(hint(page, 'pauseBeforeSending'), 'How long Hands-free waits after you stop talking.');
+  assert.equal(hint(page, 'pauseBeforeSending'), 'How long to wait before the mic stops.');
   const cell = (control) => control.closest('section > .grid > div');
   assert.equal(cell(switchFor(page, 'handsFree')).nextElementSibling, cell(select));
 

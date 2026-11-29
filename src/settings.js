@@ -24,15 +24,15 @@ export const SWITCHES = [
   {
     key: 'handsFree',
     group: 'Voice input',
-    label: 'Hands-free',
-    description: 'Stop the mic once you stop talking.',
+    label: 'Stop the mic when I pause',
+    description: "You don't need to press the mic again. It turns off after you stop talking.",
     enable: requestMic,
   },
   {
     key: 'pauseBeforeSending',
     group: 'Voice input',
-    label: 'Pause before sending',
-    description: 'How long Hands-free waits after you stop talking.',
+    label: 'Pause length',
+    description: 'How long to wait before the mic stops.',
     needs: ['handsFree'],
     // Choices as [value, label, the pause in ms].
     options: [

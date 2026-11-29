@@ -1,4 +1,5 @@
-// What Read replies aloud, Hands-free and Read aloud buttons need from the browser,
+// What Read replies aloud, Stop the mic when I pause and Read aloud buttons
+// need from the browser,
 // and the listening chime.
 
 // Two short rising tones, made on the fly so the app needs no sound file,

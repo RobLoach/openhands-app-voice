@@ -1,6 +1,6 @@
 # OpenHands App: Voice
 
-An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the agent: it reads the agent's replies aloud after you use Canvas's mic and listens again, hands-free if you like, adds read aloud buttons to the agent's messages, and understands a few voice commands, each of which you can turn off.
+An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the agent: it reads the agent's replies aloud after you use Canvas's mic and listens again, stopping the mic when you pause if you like, adds read aloud buttons to the agent's messages, and understands a few voice commands, each of which you can turn off.
 
 ## Features
 
@@ -11,8 +11,8 @@ The settings page lists these under a heading for each group, laid out as Canvas
 | Name | What it does |
 | :-- | :-- |
 | **Keyboard shortcut** | Lets <kbd>Alt</kbd>+<kbd>V</kbd> start or stop Canvas's mic, as listed below. |
-| **Hands-free** | Stops Canvas's mic once you stop talking, or after 10 seconds of silence. With Send when the mic stops, Read replies aloud and Listen again after a reply on too (as it is by default), you never have to tap it. |
-| **Pause before sending** | How long Hands-free waits after you stop talking before it stops the mic: Short (1.5 s), Medium (3 s, the default) or Long (5 s). |
+| **Stop the mic when I pause** | Stops Canvas's mic once you stop talking, or after 10 seconds of silence. With Send when the mic stops, Read replies aloud and Listen again after a reply on too (as it is by default), you never have to tap it. |
+| **Pause length** | How long to wait before the mic stops: Short (1.5 s), Medium (3 s, the default) or Long (5 s). |
 | **Send when the mic stops** | After you speak a message with Canvas's mic, sends it, unless it's one of the voice commands below that's on. |
 | **Listen again after a reply** | On by default. With Send when the mic stops on, turns Canvas's mic back on once the agent replies, after reading the reply when Read replies aloud is on. Turn it off to speak one message at a time. |
 | **Listening chime** | With Send when the mic stops and Listen again after a reply on, plays a short chime when Canvas listens again after a reply, so you know when to talk. |
@@ -75,7 +75,7 @@ Without a **Voice input** server under Canvas's **Settings**, Canvas's mic uses 
 - Keep voice on this device counts voices as online when the browser says so, or when they're named as Microsoft's online ones, have network ids, or are Google's without a local id. With no voice on your device to read with, nothing is read.
 - To keep Canvas's mic on your device, Keep voice on this device replaces the browser's `SpeechRecognition` and `webkitSpeechRecognition` with ones that start with `processLocally` set while it's on, or don't start at all where it can't be, which blocks Canvas's mic. Chrome 139 and later can, once it downloads the language, which the settings page offers to do. It reads Canvas's Voice input settings from `localStorage` (`openhands-transcription-endpoint`) to tell when Canvas sends what you say to your own server instead.
 - Settings, and the parts of Canvas the app couldn't find, are kept in the browser's `localStorage`, under `openhands-voice:settings` and `:canvas`, so they're per browser rather than per backend.
-- While Read replies aloud waits for you to send or for a reply, or Send when the mic stops waits for one to listen again after or to hear the agent ask you to confirm, it asks the Agent Server about that one conversation every 2 seconds. Confirm actions answers by posting to the Agent Server's `/api/conversations/{id}/events/respond_to_confirmation`. Hands-free opens a second stream from the mic to hear when you've stopped talking, as Canvas's mic gives no sign of it.
+- While Read replies aloud waits for you to send or for a reply, or Send when the mic stops waits for one to listen again after or to hear the agent ask you to confirm, it asks the Agent Server about that one conversation every 2 seconds. Confirm actions answers by posting to the Agent Server's `/api/conversations/{id}/events/respond_to_confirmation`. Stop the mic when I pause opens a second stream from the mic to hear when you've stopped talking, as Canvas's mic gives no sign of it.
 
 ### Tests
 

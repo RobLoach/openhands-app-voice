@@ -25,7 +25,8 @@ function writeJson(key, value) {
   }
 }
 
-// What Read replies aloud, Hands-free and Read aloud buttons need from the browser,
+// What Read replies aloud, Stop the mic when I pause and Read aloud buttons
+// need from the browser,
 // and the listening chime.
 
 // Two short rising tones, made on the fly so the app needs no sound file,
@@ -100,15 +101,15 @@ const SWITCHES = [
   {
     key: 'handsFree',
     group: 'Voice input',
-    label: 'Hands-free',
-    description: 'Stop the mic once you stop talking.',
+    label: 'Stop the mic when I pause',
+    description: "You don't need to press the mic again. It turns off after you stop talking.",
     enable: requestMic,
   },
   {
     key: 'pauseBeforeSending',
     group: 'Voice input',
-    label: 'Pause before sending',
-    description: 'How long Hands-free waits after you stop talking.',
+    label: 'Pause length',
+    description: 'How long to wait before the mic stops.',
     needs: ['handsFree'],
     // Choices as [value, label, the pause in ms].
     options: [
@@ -5359,13 +5360,13 @@ function answerFor(question, text) {
   return found?.[0] ?? null;
 }
 
-// Hands-free: stops Canvas's mic once you stop talking, from the mic's
+// Stop the mic when I pause: stops Canvas's mic once you stop talking, from the mic's
 // level on a second stream, as Canvas's own recognition gives no sign until
 // it's stopped.
 
 
-// Hands-free listens to the mic's level every LEVEL_MS: once you've talked
-// for SPEECH_MS, a pause as long as Pause before sending stops the mic, as
+// It listens to the mic's level every LEVEL_MS: once you've talked for
+// SPEECH_MS, a pause as long as Pause length stops the mic, as
 // does saying nothing for QUIET_MS.
 const LEVEL_MS = 50;
 const SPEECH_MS = 250;
@@ -5539,7 +5540,8 @@ function messageSentences(article) {
   return copy.textContent.split(/\n+/).flatMap((line) => sentencesOf(speakableLinks(line.replace(/\s+/g, ' '))));
 }
 
-// Send when the mic stops, Read replies aloud and Hands-free: after you
+// Send when the mic stops, Read replies aloud and Stop the mic when I
+// pause: after you
 // speak a message with Canvas's mic, send it, read the agent's reply aloud,
 // and with both and Listen again after a reply, listen again, and stop the
 // mic once you stop talking.

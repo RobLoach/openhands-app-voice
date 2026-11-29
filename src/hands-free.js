@@ -1,11 +1,11 @@
-// Hands-free: stops Canvas's mic once you stop talking, from the mic's
+// Stop the mic when I pause: stops Canvas's mic once you stop talking, from the mic's
 // level on a second stream, as Canvas's own recognition gives no sign until
 // it's stopped.
 
 import { chosen } from './settings.js';
 
-// Hands-free listens to the mic's level every LEVEL_MS: once you've talked
-// for SPEECH_MS, a pause as long as Pause before sending stops the mic, as
+// It listens to the mic's level every LEVEL_MS: once you've talked for
+// SPEECH_MS, a pause as long as Pause length stops the mic, as
 // does saying nothing for QUIET_MS.
 const LEVEL_MS = 50;
 const SPEECH_MS = 250;

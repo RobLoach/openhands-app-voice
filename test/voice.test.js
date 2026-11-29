@@ -63,7 +63,7 @@ async function say(page, text) {
   await page.wait(100);
 }
 
-// Time passing for Hands-free, which checks the mic's level every 50ms.
+// Time passing for Stop the mic when I pause, which checks the mic's level every 50ms.
 async function elapse(page, ms) {
   for (let passed = 0; passed < ms; passed += 50) await page.wait(50);
 }
@@ -526,7 +526,7 @@ async function talk(page) {
   page.micLevel = 0;
 }
 
-test('Hands-free stops the mic once you stop talking for 3 seconds', async (t) => {
+test('Stop the mic when I pause stops the mic once you stop talking for 3 seconds', async (t) => {
   const { page } = await voiceChat(t, { handsFree: true });
   await talk(page);
   await elapse(page, 1600);
@@ -538,7 +538,7 @@ test('Hands-free stops the mic once you stop talking for 3 seconds', async (t) =
   assert.equal(page.micStreams, 0);
 });
 
-test('Hands-free stops the mic after 1.5 seconds with a Short pause', async (t) => {
+test('Stop the mic when I pause stops the mic after 1.5 seconds with a Short pause', async (t) => {
   const { page } = await voiceChat(t, { handsFree: true, pauseBeforeSending: 'short' });
   await talk(page);
   await elapse(page, 1000);
@@ -548,7 +548,7 @@ test('Hands-free stops the mic after 1.5 seconds with a Short pause', async (t) 
   assert.equal(page.micStreams, 0);
 });
 
-test('Hands-free waits 5 seconds with a Long pause', async (t) => {
+test('Stop the mic when I pause waits 5 seconds with a Long pause', async (t) => {
   const { page } = await voiceChat(t, { handsFree: true, pauseBeforeSending: 'long' });
   await talk(page);
   await elapse(page, 4800);
@@ -557,7 +557,7 @@ test('Hands-free waits 5 seconds with a Long pause', async (t) => {
   assert.equal(listening(page), false);
 });
 
-test('Hands-free uses a Pause before sending changed since the page loaded', async (t) => {
+test('Stop the mic when I pause uses a Pause length changed since the page loaded', async (t) => {
   const { page } = await voiceChat(t, { handsFree: true });
   await page.changeSettings({ handsFree: true, pauseBeforeSending: 'short' });
   await talk(page);
@@ -565,7 +565,7 @@ test('Hands-free uses a Pause before sending changed since the page loaded', asy
   assert.equal(listening(page), false);
 });
 
-test('Hands-free stops the mic when you say nothing', async (t) => {
+test('Stop the mic when I pause stops the mic when you say nothing', async (t) => {
   const { page } = await voiceChat(t, { handsFree: true });
   mic(page).click();
   await flush();
@@ -577,7 +577,7 @@ test('Hands-free stops the mic when you say nothing', async (t) => {
   assert.equal(page.micStreams, 0);
 });
 
-test('Hands-free lets go of the mic when you stop it yourself', async (t) => {
+test('Stop the mic when I pause lets go of the mic when you stop it yourself', async (t) => {
   const { page } = await voiceChat(t, { handsFree: true });
   mic(page).click();
   await flush();
@@ -587,7 +587,7 @@ test('Hands-free lets go of the mic when you stop it yourself', async (t) => {
   assert.equal(page.micStreams, 0);
 });
 
-test("Hands-free stays off when the mic's blocked", async (t) => {
+test("Stop the mic when I pause stays off when the mic's blocked", async (t) => {
   const page = setupPage(t, { url: 'https://canvas.test/extensions/openhands-app-voice/settings' });
   page.micAnswer = false;
   await openSettings(page);

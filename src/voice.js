@@ -1,4 +1,5 @@
-// Send when the mic stops, Read replies aloud and Hands-free: after you
+// Send when the mic stops, Read replies aloud and Stop the mic when I
+// pause: after you
 // speak a message with Canvas's mic, send it, read the agent's reply aloud,
 // and with both and Listen again after a reply, listen again, and stop the
 // mic once you stop talking.

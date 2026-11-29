@@ -34,7 +34,7 @@ export function setupPage(
     document: window.document,
     hidden: false,
     // What the app read aloud, still reading or done, and the mic's level
-    // and open streams, for Voice chat and Hands-free.
+    // and open streams, for Voice chat and Stop the mic when I pause.
     utterances: [],
     // The utterances themselves, with their voice and rate, and the
     // browser's voices.
@@ -52,7 +52,7 @@ export function setupPage(
   Object.defineProperty(window.document, 'hidden', { get: () => page.hidden });
   Object.defineProperty(window, 'isSecureContext', { value: true });
 
-  // jsdom has no Web Audio: Hands-free hears the mic at page.micLevel, and
+  // jsdom has no Web Audio: Stop the mic when I pause hears the mic at page.micLevel, and
   // the chime's tones are recorded in page.tones.
   window.AudioContext = class {
     currentTime = 0;
