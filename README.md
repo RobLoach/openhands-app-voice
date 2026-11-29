@@ -4,7 +4,7 @@ An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the age
 
 ## Features
 
-The settings page puts these in a card for each group. A setting that does nothing without another is greyed out until you turn that one on, and **Reset settings** offers to **Undo**.
+The settings page lists these under a heading for each group, laid out as Canvas's own settings pages are. A setting that does nothing without another is greyed out until you turn that one on, and **Reset settings** offers to **Undo**.
 
 ### Voice chat
 

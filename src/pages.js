@@ -23,28 +23,34 @@ const THUMB_ON_CLASS = 'translate-x-5.25 rtl:-translate-x-5.25 bg-base-secondary
 const THUMB_OFF_CLASS = 'translate-x-0.5 rtl:-translate-x-0.5 bg-muted';
 
 // Canvas's formControlFieldClassName (form-control-classes.ts), as its
-// settings fields look.
+// settings fields look, dimmed while disabled.
 const SELECT_CLASS =
-  'h-9 min-h-9 rounded-lg border border-control bg-base-secondary transition-control-shell duration-75 motion-reduce:transition-none focus:border-contrast/40 dark:focus:border-contrast/40 focus:ring-1 focus:ring-contrast/20 focus:outline-none w-full max-w-xs min-w-0 px-3 text-sm text-contrast cursor-pointer';
+  'h-9 min-h-9 rounded-lg border border-border bg-base-secondary transition-[background-color,border-color,box-shadow,opacity] duration-75 motion-reduce:transition-none focus:border-contrast/40 focus:ring-1 focus:ring-contrast/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 w-full min-w-0 px-3 text-sm text-contrast cursor-pointer';
 
-// Rows as Canvas's settings cards lay them out: a setting's label and hint
-// on the left, its control on the right, indented under the switches it
-// needs. The hint is read out when it changes, e.g. to say why a switch
-// turned itself back off.
-const ROW_CLASS = 'flex min-w-0 items-start justify-between gap-4 px-4 py-3';
-const HINT_CLASS = 'text-xs leading-relaxed text-tertiary-light';
+// Settings as Canvas's settings pages (Verification, Agent Context) lay them
+// out: each a row of its label and control over its hint, in a grid of two
+// columns on wide screens. The hint is read out when it changes, e.g. to say
+// why a switch turned itself back off.
+const GRID_CLASS = 'grid min-w-0 gap-4 xl:grid-cols-2';
+const ROW_CLASS = 'flex min-w-0 flex-col gap-1.5';
+const HINT_CLASS = 'font-normal text-tertiary-alt text-xs leading-5';
+// A switch's label, as Canvas's SettingsSwitch draws it: only the switch and
+// its text, with the focus ring around both, and dimmed while it's disabled.
+const SWITCH_LABEL_CLASS = `flex items-center gap-2 rounded-sm ${HAS_FOCUS_RING} w-fit`;
+const SWITCH_ENABLED_CLASS = 'cursor-pointer';
+const SWITCH_DISABLED_CLASS = 'cursor-not-allowed opacity-50';
 
-function rowText(item, id) {
-  const label = el('label', 'w-fit cursor-pointer text-sm text-contrast', item.label);
-  label.htmlFor = id;
+function rowHint(item, id) {
   const hint = el('p', HINT_CLASS, item.description);
   hint.id = `${id}-hint`;
   hint.setAttribute('aria-live', 'polite');
-  const text = el('div', `flex min-w-0 flex-1 flex-col gap-1${item.needs ? ' pl-6' : ''}`, label, hint);
-  return { text, hint };
+  return hint;
 }
 
-// A choice as a dropdown, beside its label, or under it when paired.
+// A setting's name, as Canvas's settings fields show it.
+const labelText = (text) => el('div', 'flex items-center gap-1', el('span', 'text-sm', text));
+
+// A choice as a dropdown under its label, and paired ones side by side.
 function buildChoice(item, onChange) {
   const id = `voice-${item.key}`;
   const select = el(
@@ -61,10 +67,9 @@ function buildChoice(item, onChange) {
   select.value = settings[item.key];
   select.setAttribute('aria-describedby', `${id}-hint`);
   select.addEventListener('change', () => onChange({ ...settings, [item.key]: select.value }));
-  const { text, hint } = rowText(item, id);
-  const field = el('div', 'w-40 shrink-0', select);
-  if (item.paired) text.insertBefore(field, hint);
-  return { row: item.paired ? text : el('div', ROW_CLASS, text, field), control: select, hint };
+  const hint = rowHint(item, id);
+  const label = el('label', 'flex min-w-0 w-full flex-col gap-2.5', labelText(item.label), select);
+  return { row: el('div', ROW_CLASS, label, hint), control: select, hint };
 }
 
 // How long a picked voice waits before reading its sample, so arrowing
@@ -130,7 +135,7 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
   // Long lists scroll, as voices can number in the dozens.
   const box = el(
     'div',
-    'flex min-w-0 max-w-2xl flex-col rounded-lg border border-control bg-base-secondary p-1',
+    'flex min-w-0 flex-col rounded-lg border border-border bg-base-secondary p-1',
     option('', 'Automatic', automaticDetails()),
     ...(settings.voice && !known ? [unlisted(settings.voice)] : []),
     ...groups.map(([title, voices]) =>
@@ -164,7 +169,7 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
 
   const summary = el('summary', `w-fit cursor-pointer list-none rounded-sm text-sm underline ${FOCUS_RING}`);
   summary.dataset.testid = `${id}-change`;
-  const more = el('details', 'flex min-w-0 flex-col gap-2', summary, list);
+  const more = el('details', 'flex min-w-0 flex-col gap-2 pt-1', summary, list);
   const label = () => (summary.textContent = more.open ? 'Hide voices' : 'Change voice');
   more.open = open;
   label();
@@ -185,26 +190,29 @@ function buildVoiceChoice(item, onChange, { open, onToggle }) {
   }
   const row = el(
     'div',
-    'flex min-w-0 flex-col gap-3 px-4 py-3',
+    ROW_CLASS,
     el(
       'div',
       'flex min-w-0 items-start justify-between gap-4',
-      el('div', 'flex min-w-0 flex-1 flex-col gap-1', el('span', 'text-sm text-contrast', item.label), current, hint),
+      el('div', 'flex min-w-0 flex-col gap-1.5', labelText(item.label), current),
       preview,
     ),
+    hint,
     more,
   );
   return { row };
 }
 
+// A switch with its label beside it, and its hint under the label's text.
 function buildSwitch(item, onChange) {
   const id = `voice-${item.key}`;
-  const { text, hint } = rowText(item, id);
+  const hint = rowHint(item, id);
   const toggle = document.createElement('label');
-  toggle.className = `relative flex shrink-0 cursor-pointer items-center rounded-sm ${HAS_FOCUS_RING}`;
+  toggle.className = `${SWITCH_LABEL_CLASS} ${SWITCH_ENABLED_CLASS}`;
   toggle.innerHTML = `
     <input class="sr-only" type="checkbox" role="switch" id="${id}" data-testid="${id}-switch" aria-describedby="${id}-hint" />
     <span aria-hidden="true"><span></span></span>`;
+  toggle.append(labelText(item.label));
 
   const input = toggle.querySelector('input');
   const track = input.nextElementSibling;
@@ -225,16 +233,22 @@ function buildSwitch(item, onChange) {
     render();
     onChange({ ...settings, [item.key]: input.checked });
   });
-  return { row: el('div', ROW_CLASS, text, toggle), control: input, hint };
+  return { row: el('div', ROW_CLASS, toggle, el('div', 'pl-12', hint)), control: input, hint };
 }
 
 // A setting greyed out, saying what to turn on, while a switch it needs is
-// off.
+// off: its name and control dimmed, as Canvas dims disabled ones, but not
+// its hint.
 const labelOf = (key) => SWITCHES.find((item) => item.key === key).label;
-function showNeeds({ item, row, control, hint }) {
+function showNeeds({ item, control, hint }) {
   const missing = item.needs.filter((key) => !settings[key]);
   control.disabled = missing.length > 0;
-  row.classList.toggle('opacity-60', missing.length > 0);
+  const label = control.closest('label');
+  if (control.type === 'checkbox') {
+    label.className = `${SWITCH_LABEL_CLASS} ${control.disabled ? SWITCH_DISABLED_CLASS : SWITCH_ENABLED_CLASS}`;
+  } else {
+    label.firstElementChild.classList.toggle('opacity-50', control.disabled);
+  }
   const text = missing.length
     ? `Turn on ${new Intl.ListFormat('en', { type: 'conjunction' }).format(missing.map(labelOf))} to use this.`
     : item.description;
@@ -255,10 +269,10 @@ function voiceChatSummary() {
 // device is on, found out after it's drawn, with a button to download the
 // language when the browser can recognise it on this device once it has.
 function recognitionNote() {
-  const text = el('p', 'text-xs leading-relaxed text-tertiary-light');
+  const text = el('p', HINT_CLASS);
   text.dataset.testid = 'voice-recognition-status';
   text.setAttribute('aria-live', 'polite');
-  const note = el('div', 'flex min-w-0 flex-col gap-2', text);
+  const note = el('div', 'flex min-w-0 flex-col gap-2 pt-1.5', text);
   async function show() {
     const { text: status, install } = await recognitionStatus();
     text.textContent = status;
@@ -294,9 +308,9 @@ function canvasWarning() {
 
 // The app's settings page, as declared in canvas-extension.json, which Canvas
 // serves under /extensions/<app name>/ and the app links from Customize's
-// menu: the settings in a card for each group, and a button putting every
-// one back, which offers to undo that. Settings changed in another tab, and
-// voices the browser finds, redraw it.
+// menu: the settings under a heading for each group, and a button putting
+// every one back, which offers to undo that. Settings changed in another
+// tab, and voices the browser finds, redraw it.
 export function settingsPage(host, onChange) {
   let list = null;
   let actions = null;
@@ -339,11 +353,10 @@ export function settingsPage(host, onChange) {
   function showDependents() {
     dependents.forEach(showNeeds);
     if (!summary) return;
-    // Only there when there's something to say, as the card puts a line
-    // between its rows.
+    // Under the group's heading, only when there's something to say.
     summary.text.textContent = voiceChatSummary();
     if (!summary.text.textContent) summary.text.remove();
-    else if (!summary.text.isConnected) summary.card.append(summary.text);
+    else if (!summary.text.isConnected) summary.heading.after(summary.text);
   }
 
   // Redraws the page, keeping focus where it was, e.g. on a switch just
@@ -365,37 +378,34 @@ export function settingsPage(host, onChange) {
       if (item.needs) dependents.push({ item, ...built });
       return built;
     };
-    const cards = SWITCH_GROUPS.map((group) => {
+    const sections = SWITCH_GROUPS.map((group) => {
       const rows = [];
       let pair = null;
       for (const item of SWITCHES.filter((each) => each.group === group)) {
         const { row } = build(item);
         if (!item.paired) {
-          rows.push(row);
+          // Each in a cell, as Canvas's are, the Voice list across both.
+          rows.push(el('div', item.voices ? 'min-w-0 xl:col-span-2' : 'min-w-0', row));
           pair = null;
         } else if (pair) {
           pair.append(row);
         } else {
-          pair = el('div', 'grid min-w-0 gap-4 px-4 py-3 sm:grid-cols-2', row);
+          pair = el('div', 'grid min-w-0 gap-4 sm:grid-cols-2 xl:col-span-2', row);
           rows.push(pair);
         }
         if (item.key === 'onDeviceOnly' && settings.onDeviceOnly) {
-          rows.push(el('div', 'px-4 py-3', recognitionNote()));
+          row.lastElementChild.append(recognitionNote());
         }
       }
-      const card = el('div', 'flex min-w-0 flex-col divide-y divide-border rounded-xl border border-border', ...rows);
+      const heading = el('h3', 'text-lg font-medium', group);
+      const section = el('section', 'flex min-w-0 flex-col gap-4', heading, el('div', GRID_CLASS, ...rows));
       if (group === 'Voice chat') {
-        summary = { card, text: el('p', `${HINT_CLASS} px-4 py-3`) };
+        summary = { heading, text: el('p', 'text-sm leading-5 text-tertiary-light') };
         summary.text.dataset.testid = 'voice-chat-summary';
       }
-      return el(
-        'section',
-        'flex min-w-0 flex-col gap-3',
-        el('h3', 'text-base font-semibold text-foreground', group),
-        card,
-      );
+      return section;
     });
-    list.replaceChildren(...canvasWarning(), ...cards);
+    list.replaceChildren(...canvasWarning(), ...sections);
     showDependents();
     if (!focused) return;
     const matches = [...list.querySelectorAll(`[data-testid="${focused}"]`)];
@@ -415,18 +425,19 @@ export function settingsPage(host, onChange) {
         showActions();
       }),
     );
+    // Headed as Canvas's settings screens are.
     const header = el(
-      'div',
+      'header',
       'min-w-0 space-y-1',
       el(
         'div',
         'flex min-w-0 flex-wrap items-center justify-between gap-3',
-        el('h2', 'text-xl font-semibold leading-6 text-foreground', 'Voice'),
+        el('h2', 'text-xl font-medium leading-6 -tracking-[0.02em] text-contrast', 'Voice'),
         mine,
       ),
       el(
         'p',
-        'max-w-2xl text-sm text-tertiary-light',
+        'max-w-2xl text-sm leading-5 text-tertiary-light',
         'Talk with the agent and hear its replies. Settings are kept in this browser.',
       ),
     );

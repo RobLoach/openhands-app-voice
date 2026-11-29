@@ -38,13 +38,38 @@ test('offers Pause before sending under Hands-free, Medium at first', async (t) 
     ['Short (1.5 s)', 'Medium (3 s)', 'Long (5 s)'],
   );
   assert.equal(hint(page, 'pauseBeforeSending'), 'How long Hands-free waits after you stop talking.');
-  const handsFreeRow = switchFor(page, 'handsFree').closest('.justify-between');
-  assert.equal(handsFreeRow.nextElementSibling, select.closest('.justify-between'));
+  const cell = (control) => control.closest('section > .grid > div');
+  assert.equal(cell(switchFor(page, 'handsFree')).nextElementSibling, cell(select));
 
   select.value = 'long';
   select.dispatchEvent(new page.window.Event('change'));
   await flush();
   assert.equal(stored(page).pauseBeforeSending, 'long');
+});
+
+test('labels each switch as Canvas does, with its hint under it', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  await openSettings(page);
+
+  for (const key of [...SWITCH_KEYS, 'onDeviceOnly']) {
+    const input = switchFor(page, key);
+    assert.equal(input.getAttribute('role'), 'switch', key);
+    // The label holds the switch and its text, so clicking either turns it.
+    const label = input.closest('label');
+    assert.ok(label.querySelector('[aria-hidden="true"]'), key);
+    assert.ok(label.textContent.trim(), key);
+    assert.deepEqual([...input.labels], [label], key);
+    // Its hint describes it, under the label's text.
+    const hintId = input.getAttribute('aria-describedby');
+    const hint = page.document.getElementById(hintId);
+    assert.equal(hintId, `voice-${key}-hint`);
+    assert.equal(label.contains(hint), false, key);
+    assert.equal(hint.parentElement.className, 'pl-12', key);
+    assert.equal(hint.parentElement.previousElementSibling, label, key);
+  }
+  switchFor(page, 'readAloud').closest('label').querySelector('span.text-sm').click();
+  await flush();
+  assert.equal(switchFor(page, 'readAloud').checked, true);
 });
 
 test('greys out a setting until the switches it needs are on', async (t) => {
@@ -53,6 +78,9 @@ test('greys out a setting until the switches it needs are on', async (t) => {
   assert.equal(pauseSelect(page).disabled, true);
   assert.equal(hint(page, 'pauseBeforeSending'), 'Turn on Hands-free to use this.');
   assert.equal(switchFor(page, 'listeningChime').disabled, true);
+  const chimeLabel = switchFor(page, 'listeningChime').closest('label');
+  assert.ok(chimeLabel.classList.contains('opacity-50'));
+  assert.ok(chimeLabel.classList.contains('cursor-not-allowed'));
   assert.equal(
     hint(page, 'listeningChime'),
     'Turn on Send when the mic stops and Read replies aloud to use this.',
@@ -64,6 +92,11 @@ test('greys out a setting until the switches it needs are on', async (t) => {
   switchFor(page, 'readReplies').click();
   await flush();
   assert.equal(switchFor(page, 'listeningChime').disabled, false);
+  assert.ok(switchFor(page, 'listeningChime').closest('label').classList.contains('cursor-pointer'));
+  assert.equal(
+    switchFor(page, 'listeningChime').closest('label').classList.contains('opacity-50'),
+    false,
+  );
   assert.equal(hint(page, 'listeningChime'), 'Chime when Canvas listens again, so you know when to talk.');
 });
 
