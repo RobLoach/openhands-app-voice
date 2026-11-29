@@ -1,5 +1,6 @@
 // A question on screen, as Canvas asks before deleting a conversation, for
-// Delete chat to ask as it's spoken, so it can be answered by a click too.
+// Delete chat and Confirm actions to ask as it's spoken, so it can be
+// answered by a click too.
 
 import { el, FOCUS_RING, OWN_ATTR } from './dom.js';
 
@@ -8,15 +9,17 @@ const DIALOG_ID = 'openhands-voice-dialog';
 // Class strings mirror Canvas's ModalBackdrop and the dialog it asks
 // before deleting a conversation from its menu, so this one picks up the
 // same compiled Tailwind styles, kept within a phone's screen. Its buttons
-// are Canvas's BrandButton, in its secondary and danger looks.
+// are Canvas's BrandButton, in its secondary, primary and danger looks.
 const ROOT_CLASS = 'fixed inset-0 flex items-center justify-center outline-none z-60';
 const BACKDROP_CLASS = 'fixed inset-0 bg-black opacity-60';
 const BODY_CLASS =
   'bg-base-secondary flex flex-col gap-6 p-6 rounded-xl w-96 max-w-[90vw] items-start border border-border';
 const TITLE_CLASS = 'text-xl leading-6 -tracking-[0.01em] font-medium text-modal-title';
-const DESCRIPTION_CLASS = 'text-sm text-modal-muted';
+const DESCRIPTION_CLASS = 'flex flex-col gap-2 text-sm text-modal-muted';
+const DETAILS_CLASS = 'text-contrast break-words';
 const BUTTON_CLASS = `h-9 min-h-9 inline-flex w-fit cursor-pointer items-center justify-center gap-2 px-3 rounded-lg transition-[background-color,border-color,box-shadow,opacity] duration-75 motion-reduce:transition-none text-sm font-normal ${FOCUS_RING}`;
 const SECONDARY_CLASS = 'border border-border bg-base-secondary text-contrast hover:bg-surface-raised';
+const PRIMARY_CLASS = 'bg-primary text-[var(--oh-accent-foreground)] hover:opacity-80';
 const DANGER_CLASS = 'bg-feedback-error text-contrast-foreground hover:bg-feedback-error/90';
 
 function button(testid, text, look, onClick) {
@@ -27,13 +30,23 @@ function button(testid, text, look, onClick) {
   return element;
 }
 
-// Asks the question, with a button to confirm and one to cancel, which has
-// focus, as the safe answer. Cancelling is also Esc or a click outside it.
-// Keys stay in the dialog while it's open, so Canvas's shortcuts don't run,
-// and Tab goes round its buttons. It calls onAnswer(true) or (false) once,
-// and goes; returns a close() that takes it away without an answer. Focus
-// goes back to where it was as it closes. There's one at a time.
-export function confirmDialog({ title, description, confirm, cancel, onAnswer }) {
+// Asks the question, with what it's about, as a line or a list of them,
+// above its description, and a button to confirm, in the danger look unless
+// it isn't, and one to cancel, which has focus, as the safe answer. Keys
+// stay in the dialog while it's open, so Canvas's shortcuts don't run, and
+// Tab goes round its buttons. It calls onAnswer(true) or (false) for the
+// buttons, or (null) for Esc or a click outside it, once, and goes; returns
+// a close() that takes it away without an answer. Focus goes back to where
+// it was as it closes. There's one at a time.
+export function confirmDialog({
+  title,
+  details = [],
+  description,
+  confirm,
+  cancel,
+  danger = true,
+  onAnswer,
+}) {
   document.getElementById(DIALOG_ID)?.remove();
   const before = document.activeElement;
   let open = true;
@@ -45,20 +58,25 @@ export function confirmDialog({ title, description, confirm, cancel, onAnswer })
     root.remove();
     if (hadFocus && before?.isConnected) before.focus?.();
   };
-  const answer = (yes) => {
+  const answer = (choice) => {
     if (!open) return;
     close();
-    onAnswer(yes);
+    onAnswer(choice);
   };
 
   const titleElement = el('span', TITLE_CLASS, title);
   titleElement.id = `${DIALOG_ID}-title`;
-  const descriptionElement = el('span', DESCRIPTION_CLASS, description);
+  const detailsElements =
+    details.length > 1
+      ? [el('ul', `${DETAILS_CLASS} list-disc pl-5`, ...details.map((line) => el('li', '', line)))]
+      : details.map((line) => el('span', DETAILS_CLASS, line));
+  const descriptionElement = el('div', DESCRIPTION_CLASS, ...detailsElements, el('span', '', description));
   descriptionElement.id = `${DIALOG_ID}-description`;
   const cancelButton = button('voice-dialog-cancel', cancel, SECONDARY_CLASS, () => answer(false));
-  const confirmButton = button('voice-dialog-confirm', confirm, DANGER_CLASS, () => answer(true));
+  const confirmLook = danger ? DANGER_CLASS : PRIMARY_CLASS;
+  const confirmButton = button('voice-dialog-confirm', confirm, confirmLook, () => answer(true));
   const backdrop = el('div', BACKDROP_CLASS);
-  backdrop.addEventListener('click', () => answer(false));
+  backdrop.addEventListener('click', () => answer(null));
   const root = el(
     'div',
     ROOT_CLASS,
@@ -86,7 +104,7 @@ export function confirmDialog({ title, description, confirm, cancel, onAnswer })
     event.stopImmediatePropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
-      answer(false);
+      answer(null);
     } else if (event.key === 'Tab') {
       event.preventDefault();
       const next = document.activeElement === cancelButton ? confirmButton : cancelButton;

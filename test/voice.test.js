@@ -437,6 +437,207 @@ test("says when it couldn't answer the agent", async (t) => {
   assert.deepEqual(page.utterances.slice(2), []);
 });
 
+// The agent's events as the Agent Server keeps them: your message, then the
+// actions it asks you to confirm, from one response.
+const ASKED = 'The agent wants to run a command: npm test. Say yes or no.';
+const actionEvent = (id, action, extra = {}) => ({
+  id,
+  timestamp: '2026-11-29T12:00:00.000000',
+  source: 'agent',
+  thought: [],
+  action,
+  tool_name: 'terminal',
+  tool_call_id: `call-${id}`,
+  llm_response_id: 'response-1',
+  security_risk: 'LOW',
+  summary: null,
+  kind: 'ActionEvent',
+  ...extra,
+});
+const NPM_TEST = actionEvent('a1', { kind: 'TerminalAction', command: 'npm test', is_input: false });
+const MESSAGE = { id: 'm2', source: 'user', kind: 'MessageEvent' };
+
+// The agent asks you to confirm its actions, and Voice chat says what they
+// are, and shows them.
+async function askToConfirmActions(page, host, actions = [NPM_TEST], spoken = ASKED) {
+  host.events[A] = [MESSAGE, ...actions];
+  await say(page, 'Run the tests');
+  await reply(page, host, 'waiting_for_confirmation');
+  assert.deepEqual(page.utterances, [spoken]);
+}
+
+const dialogText = (page) =>
+  page.document.getElementById(dialog(page).getAttribute('aria-describedby'));
+
+test('says what the agent wants to do, and shows it with Yes and No, focus on No', async (t) => {
+  const { page, host } = await voiceChat(t);
+  await askToConfirmActions(page, host);
+
+  assert.ok(host.requests.includes(`/api/conversations/${A}/events/search?sort_order=TIMESTAMP_DESC&limit=100`));
+  const shown = dialog(page);
+  assert.ok(shown);
+  assert.equal(shown.getAttribute('aria-modal'), 'true');
+  const title = page.document.getElementById(shown.getAttribute('aria-labelledby'));
+  assert.equal(title.textContent, 'Allow this?');
+  assert.deepEqual(
+    [...dialogText(page).children].map((line) => line.textContent),
+    ['Run a command: npm test', 'Say "yes" or "no", or choose below.'],
+  );
+  assert.deepEqual(
+    [...shown.querySelectorAll('button')].map((button) => button.textContent),
+    ['No', 'Yes'],
+  );
+  // Approving is in Canvas's primary look, not the danger one.
+  assert.match(deleteButton(page).className, /\bbg-primary\b/);
+  assert.doesNotMatch(deleteButton(page).className, /feedback-error/);
+  assert.equal(page.document.activeElement, keepButton(page));
+  press(page, 'Tab');
+  assert.equal(page.document.activeElement, deleteButton(page));
+
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+  assert.ok(dialog(page));
+});
+
+test('Yes is in the danger look for an action the agent rates a high risk', async (t) => {
+  const { page, host } = await voiceChat(t);
+  const risky = { ...NPM_TEST, security_risk: 'HIGH' };
+  await askToConfirmActions(page, host, [risky]);
+
+  assert.match(deleteButton(page).className, /\bbg-feedback-error\b/);
+});
+
+test('clicking Yes confirms the action, stopping the mic, then waits for the agent to go on', async (t) => {
+  const { page, host } = await voiceChat(t);
+  const send = page.document.querySelector('[data-testid="submit-button"]');
+  send.focus();
+  await askToConfirmActions(page, host);
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+
+  deleteButton(page).click();
+  await flush();
+  assert.equal(dialog(page), null);
+  assert.equal(page.document.activeElement, send);
+  assert.equal(listening(page), false);
+  assert.deepEqual(host.posted, [[CONFIRM_PATH, { accept: true }]]);
+  assert.deepEqual(page.utterances.slice(1), ['Going ahead.']);
+
+  // What Canvas heard comes in after, and isn't answered or sent.
+  page.document.querySelector('[data-testid="chat-input"]').textContent = 'No';
+  await page.wait(100);
+  await page.finishSpeaking();
+  assert.equal(composerText(page), '');
+  assert.deepEqual(page.sent, ['Run the tests']);
+
+  // It doesn't ask again while the agent hasn't gone on yet.
+  await page.wait(2000);
+  assert.deepEqual(page.utterances.slice(2), []);
+  host.statuses[A] = 'finished';
+  host.turns[A].leaf = 'e4';
+  await page.wait(2000);
+  assert.deepEqual(page.utterances.slice(2), ['Done.', 'All tests pass.']);
+  assert.equal(host.posted.length, 1);
+});
+
+test('clicking No rejects the action, while the question is read too', async (t) => {
+  const { page, host } = await voiceChat(t);
+  await askToConfirmActions(page, host);
+
+  keepButton(page).click();
+  await flush();
+  assert.equal(dialog(page), null);
+  assert.deepEqual(host.posted, [[CONFIRM_PATH, { accept: false, reason: 'Rejected by voice.' }]]);
+  assert.deepEqual(page.utterances.slice(1), ['Okay, I told it no.']);
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+  await reply(page, host);
+  assert.deepEqual(page.utterances.slice(2), ['Done.', 'All tests pass.']);
+});
+
+test('answering the agent aloud closes its question', async (t) => {
+  for (const [said, body, spoken] of [
+    ['Yes', { accept: true }, 'Going ahead.'],
+    ['nope', { accept: false, reason: 'Rejected by voice.' }, 'Okay, I told it no.'],
+    ['Maybe later', null, "I'll leave it for you."],
+  ]) {
+    await t.test(said, async (t) => {
+      const { page, host } = await voiceChat(t);
+      await askToConfirmActions(page, host);
+      await page.finishSpeaking();
+      await answer(page, said);
+
+      assert.equal(dialog(page), null);
+      assert.deepEqual(host.posted, body ? [[CONFIRM_PATH, body]] : []);
+      assert.deepEqual(page.utterances.slice(1), [spoken]);
+      assert.deepEqual(page.sent, ['Run the tests']);
+    });
+  }
+});
+
+test("Esc, a click outside or saying nothing leaves the agent's question for you", async (t) => {
+  const ways = {
+    Esc: (page) => press(page, 'Escape'),
+    outside: (page) => dialog(page).firstElementChild.click(),
+    nothing: (page) => answer(page, '').then(() => page.wait(3000)),
+  };
+  for (const [way, choose] of Object.entries(ways)) {
+    await t.test(way, async (t) => {
+      const { page, host } = await voiceChat(t);
+      await askToConfirmActions(page, host);
+      await page.finishSpeaking();
+
+      await choose(page);
+      await flush();
+      assert.equal(dialog(page), null);
+      assert.equal(listening(page), false);
+      assert.deepEqual(host.posted, []);
+      assert.deepEqual(page.utterances.slice(1), ["I'll leave it for you."]);
+      await page.finishSpeaking();
+      await page.wait(4000);
+      assert.deepEqual(page.utterances.slice(2), []);
+      assert.deepEqual(host.posted, []);
+    });
+  }
+});
+
+test("asks in general, still on screen, when the agent's events can't be read", async (t) => {
+  const { page, host } = await voiceChat(t);
+  host.eventsFail = true;
+  await askToConfirmActions(page, host, [NPM_TEST], 'The agent needs your confirmation. Say yes or no.');
+
+  assert.deepEqual(
+    [...dialogText(page).children].map((line) => line.textContent),
+    ['The agent needs your confirmation.', 'Say "yes" or "no", or choose below.'],
+  );
+  deleteButton(page).click();
+  await flush();
+  assert.deepEqual(host.posted, [[CONFIRM_PATH, { accept: true }]]);
+});
+
+test('says how many things the agent wants to do, and lists them all', async (t) => {
+  const { page, host } = await voiceChat(t);
+  const actions = [
+    NPM_TEST,
+    actionEvent(
+      'a2',
+      { kind: 'FileEditorAction', command: 'str_replace', path: 'src/app.js' },
+      { tool_name: 'file_editor' },
+    ),
+    actionEvent(
+      'a3',
+      { kind: 'BrowserNavigateAction', url: 'https://example.com/', new_tab: false },
+      { tool_name: 'browser_navigate' },
+    ),
+  ];
+  await askToConfirmActions(page, host, actions, 'The agent wants to do 3 things. Say yes or no.');
+
+  assert.deepEqual(
+    [...dialogText(page).querySelectorAll('li')].map((item) => item.textContent),
+    ['Run a command: npm test', 'Edit a file: src/app.js', 'Open a web page: example.com'],
+  );
+});
+
 for (const [status, text] of [
   ['error', 'The agent stopped with an error.'],
   ['stuck', 'The agent got stuck.'],
@@ -927,7 +1128,8 @@ test('"Delete chat" on a new chat says there\'s none to delete', async (t) => {
   assert.deepEqual(page.sent, []);
 });
 
-// Delete chat's question on screen, and its buttons.
+// The question on screen, as Delete chat and Confirm actions ask, and its
+// buttons.
 const dialog = (page) => page.document.querySelector('[role="alertdialog"]');
 const keepButton = (page) => page.document.querySelector('[data-testid="voice-dialog-cancel"]');
 const deleteButton = (page) => page.document.querySelector('[data-testid="voice-dialog-confirm"]');

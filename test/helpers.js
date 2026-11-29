@@ -223,6 +223,8 @@ export function fakeHost({
   finalResponse = '',
   // Each conversation's tags, by id.
   tags = {},
+  // Each conversation's events, oldest first, by id.
+  events = {},
 } = {}) {
   const host = {
     apiVersion: '1',
@@ -232,6 +234,9 @@ export function fakeHost({
     turns,
     finalResponse,
     tags,
+    events,
+    // Whether searching a conversation's events fails.
+    eventsFail: false,
     requests: [],
     // Conversations deleted, and whether deleting fails.
     deleted: [],
@@ -275,6 +280,15 @@ export function fakeHost({
         if (url.pathname.endsWith('/agent_final_response')) {
           return { response: host.finalResponse };
         }
+        // GET /api/conversations/{id}/events/search, a page of its events.
+        const [, eventsOf] = url.pathname.match(/^\/api\/conversations\/([^/]+)\/events\/search$/) ?? [];
+        if (eventsOf) {
+          if (host.eventsFail) throw new Error('Not found');
+          const items = [...(host.events[eventsOf] ?? [])];
+          if (url.searchParams.get('sort_order') === 'TIMESTAMP_DESC') items.reverse();
+          const limit = Number(url.searchParams.get('limit') ?? 100);
+          return { items: items.slice(0, limit), next_page_id: null };
+        }
         // GET /api/conversations/{id}, with its tags.
         const [, id] = url.pathname.match(/^\/api\/conversations\/([^/]+)$/) ?? [];
         if (id) return { id, tags: host.tags[id] ?? {} };
@@ -310,10 +324,10 @@ export async function activateExtension(page, host) {
 // conversations. before(page) sets the page up first, e.g. its storage.
 export async function start(
   t,
-  { path = '/apps', statuses, turns, finalResponse, tags, before, ...pageOptions } = {},
+  { path = '/apps', statuses, turns, finalResponse, tags, events, before, ...pageOptions } = {},
 ) {
   const page = setupPage(t, { url: `https://canvas.test${path}`, ...pageOptions });
-  const host = fakeHost({ statuses, turns, finalResponse, tags });
+  const host = fakeHost({ statuses, turns, finalResponse, tags, events });
   before?.(page);
   await activateExtension(page, host);
   return { page, host };

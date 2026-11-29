@@ -5370,6 +5370,83 @@ function settingsPage(host, onChange) {
   };
 }
 
+// What the agent wants to do when it asks you to confirm: its actions still
+// waiting, from the Agent Server's events, in plain words, to show and to say.
+
+// How long an action's command, path or page can be on screen, and said.
+const SHOWN_MAX = 80;
+const SPOKEN_MAX = 40;
+
+// The actions waiting for your confirmation, oldest first, from the
+// conversation's events, newest first: the agent's latest actions, from its
+// last response, with no observation, rejection or error for them yet.
+function pendingActions(events) {
+  const answered = new Set();
+  const pending = [];
+  let latest;
+  for (const event of events ?? []) {
+    if (event.kind !== 'ActionEvent') {
+      if (event.action_id) answered.add(event.action_id);
+      if (event.tool_call_id) answered.add(event.tool_call_id);
+      continue;
+    }
+    latest ??= event.llm_response_id;
+    if (event.llm_response_id !== latest) break;
+    if (!answered.has(event.id) && !answered.has(event.tool_call_id)) pending.unshift(event);
+  }
+  return pending;
+}
+
+// What a file editor's command does to its file.
+const FILE_COMMANDS = { view: 'read a file', create: 'create a file' };
+
+const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+const page = (url) => oneLine(url).replace(/^https?:\/\//, '').replace(/\/$/, '');
+
+// An action as what it does and what it does it to, as Canvas words its
+// tools, and that as it's said, when it's different.
+function plain(action) {
+  switch (action?.kind) {
+    case 'TerminalAction':
+    case 'ExecuteBashAction':
+      return ['run a command', action.command];
+    case 'FileEditorAction':
+    case 'StrReplaceEditorAction':
+    case 'PlanningFileEditorAction':
+      return [FILE_COMMANDS[action.command] ?? 'edit a file', action.path];
+    case 'ReadFileAction':
+      return ['read a file', action.file_path];
+    case 'WriteFileAction':
+      return ['write a file', action.file_path];
+    case 'EditAction':
+      return ['edit a file', action.file_path];
+    case 'BrowserNavigateAction':
+      return ['open a web page', page(action.url), page(action.url).split('/')[0]];
+    default:
+      return action?.kind?.startsWith('Browser') ? ['use the browser'] : [];
+  }
+}
+
+// An action in plain words, to follow "The agent wants to": as shown, with
+// its command, path or page cut short, and as said, by the agent's own
+// summary of it when there is one, as long commands aren't read out.
+// Others are the summary, or the tool's name.
+function describeAction(event) {
+  const [phrase, detail, said = detail] = plain(event?.action);
+  let summary = oneLine(event?.summary).replace(/[.!?]+$/, '');
+  if (/^\p{Lu}\p{Ll}/u.test(summary)) summary = summary[0].toLowerCase() + summary.slice(1);
+  if (!phrase) {
+    const tool = oneLine(event?.tool_name);
+    const fallback = summary || (tool ? `use a tool: ${tool}` : 'do something');
+    return { shown: clip(fallback, SHOWN_MAX), spoken: fallback };
+  }
+  const shown = oneLine(detail) ? `${phrase}: ${clip(oneLine(detail), SHOWN_MAX)}` : phrase;
+  const short = oneLine(said);
+  const spoken = summary || (short && short.length <= SPOKEN_MAX ? `${phrase}: ${short}` : phrase);
+  return { shown, spoken };
+}
+
 // Spoken commands: things you can say to Send when the mic stops.
 
 
@@ -5454,7 +5531,8 @@ function answerFor(question, text) {
 }
 
 // A question on screen, as Canvas asks before deleting a conversation, for
-// Delete chat to ask as it's spoken, so it can be answered by a click too.
+// Delete chat and Confirm actions to ask as it's spoken, so it can be
+// answered by a click too.
 
 
 const DIALOG_ID = 'openhands-voice-dialog';
@@ -5462,15 +5540,17 @@ const DIALOG_ID = 'openhands-voice-dialog';
 // Class strings mirror Canvas's ModalBackdrop and the dialog it asks
 // before deleting a conversation from its menu, so this one picks up the
 // same compiled Tailwind styles, kept within a phone's screen. Its buttons
-// are Canvas's BrandButton, in its secondary and danger looks.
+// are Canvas's BrandButton, in its secondary, primary and danger looks.
 const ROOT_CLASS = 'fixed inset-0 flex items-center justify-center outline-none z-60';
 const BACKDROP_CLASS = 'fixed inset-0 bg-black opacity-60';
 const BODY_CLASS =
   'bg-base-secondary flex flex-col gap-6 p-6 rounded-xl w-96 max-w-[90vw] items-start border border-border';
 const TITLE_CLASS = 'text-xl leading-6 -tracking-[0.01em] font-medium text-modal-title';
-const DESCRIPTION_CLASS = 'text-sm text-modal-muted';
+const DESCRIPTION_CLASS = 'flex flex-col gap-2 text-sm text-modal-muted';
+const DETAILS_CLASS = 'text-contrast break-words';
 const BUTTON_CLASS = `h-9 min-h-9 inline-flex w-fit cursor-pointer items-center justify-center gap-2 px-3 rounded-lg transition-[background-color,border-color,box-shadow,opacity] duration-75 motion-reduce:transition-none text-sm font-normal ${FOCUS_RING}`;
 const SECONDARY_CLASS = 'border border-border bg-base-secondary text-contrast hover:bg-surface-raised';
+const PRIMARY_CLASS = 'bg-primary text-[var(--oh-accent-foreground)] hover:opacity-80';
 const DANGER_CLASS = 'bg-feedback-error text-contrast-foreground hover:bg-feedback-error/90';
 
 function button(testid, text, look, onClick) {
@@ -5481,13 +5561,23 @@ function button(testid, text, look, onClick) {
   return element;
 }
 
-// Asks the question, with a button to confirm and one to cancel, which has
-// focus, as the safe answer. Cancelling is also Esc or a click outside it.
-// Keys stay in the dialog while it's open, so Canvas's shortcuts don't run,
-// and Tab goes round its buttons. It calls onAnswer(true) or (false) once,
-// and goes; returns a close() that takes it away without an answer. Focus
-// goes back to where it was as it closes. There's one at a time.
-function confirmDialog({ title, description, confirm, cancel, onAnswer }) {
+// Asks the question, with what it's about, as a line or a list of them,
+// above its description, and a button to confirm, in the danger look unless
+// it isn't, and one to cancel, which has focus, as the safe answer. Keys
+// stay in the dialog while it's open, so Canvas's shortcuts don't run, and
+// Tab goes round its buttons. It calls onAnswer(true) or (false) for the
+// buttons, or (null) for Esc or a click outside it, once, and goes; returns
+// a close() that takes it away without an answer. Focus goes back to where
+// it was as it closes. There's one at a time.
+function confirmDialog({
+  title,
+  details = [],
+  description,
+  confirm,
+  cancel,
+  danger = true,
+  onAnswer,
+}) {
   document.getElementById(DIALOG_ID)?.remove();
   const before = document.activeElement;
   let open = true;
@@ -5499,20 +5589,25 @@ function confirmDialog({ title, description, confirm, cancel, onAnswer }) {
     root.remove();
     if (hadFocus && before?.isConnected) before.focus?.();
   };
-  const answer = (yes) => {
+  const answer = (choice) => {
     if (!open) return;
     close();
-    onAnswer(yes);
+    onAnswer(choice);
   };
 
   const titleElement = el('span', TITLE_CLASS, title);
   titleElement.id = `${DIALOG_ID}-title`;
-  const descriptionElement = el('span', DESCRIPTION_CLASS, description);
+  const detailsElements =
+    details.length > 1
+      ? [el('ul', `${DETAILS_CLASS} list-disc pl-5`, ...details.map((line) => el('li', '', line)))]
+      : details.map((line) => el('span', DETAILS_CLASS, line));
+  const descriptionElement = el('div', DESCRIPTION_CLASS, ...detailsElements, el('span', '', description));
   descriptionElement.id = `${DIALOG_ID}-description`;
   const cancelButton = button('voice-dialog-cancel', cancel, SECONDARY_CLASS, () => answer(false));
-  const confirmButton = button('voice-dialog-confirm', confirm, DANGER_CLASS, () => answer(true));
+  const confirmLook = danger ? DANGER_CLASS : PRIMARY_CLASS;
+  const confirmButton = button('voice-dialog-confirm', confirm, confirmLook, () => answer(true));
   const backdrop = el('div', BACKDROP_CLASS);
-  backdrop.addEventListener('click', () => answer(false));
+  backdrop.addEventListener('click', () => answer(null));
   const root = el(
     'div',
     ROOT_CLASS,
@@ -5540,7 +5635,7 @@ function confirmDialog({ title, description, confirm, cancel, onAnswer }) {
     event.stopImmediatePropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
-      answer(false);
+      answer(null);
     } else if (event.key === 'Tab') {
       event.preventDefault();
       const next = document.activeElement === cancelButton ? confirmButton : cancelButton;
@@ -5760,6 +5855,11 @@ const FAILED_CHECKS = 5;
 const SAY = {
   waiting_for_confirmation: 'The agent needs your confirmation.',
   askConfirm: 'The agent needs your confirmation. Say yes or no.',
+  askConfirmAction: (action) => `The agent wants to ${action}. Say yes or no.`,
+  askConfirmActions: (count) => `The agent wants to do ${count} things. Say yes or no.`,
+  askConfirmTitle: 'Allow this?',
+  askConfirmGeneric: 'The agent needs your confirmation.',
+  askConfirmHint: 'Say "yes" or "no", or choose below.',
   accepted: 'Going ahead.',
   rejected: 'Okay, I told it no.',
   unanswered: "I'll leave it for you.",
@@ -5806,9 +5906,9 @@ function sendButton(mic) {
 // by pressing the mic, or without Listen again after a reply, ends. Without
 // Send when the mic stops, it goes listening → dictated, until you send, →
 // waiting → speaking, and without Read replies aloud, it ends once sent.
-// Delete chat asks first, on screen too, and with Confirm actions, so does
-// the agent needing your confirmation; each listens for one answer, as a
-// turn that's asking. Pressing a key while it waits or speaks, leaving the
+// Delete chat asks first, and with Confirm actions, so does the agent
+// needing your confirmation, saying what it wants to do; each asks on
+// screen too, and listens for one answer, as a turn that's asking. Pressing a key while it waits or speaks, leaving the
 // conversation or turning both off ends it. Each step that waits checks the
 // turn is still the current one after.
 function voiceChat(host) {
@@ -5832,8 +5932,8 @@ function voiceChat(host) {
   // The question asked, 'deleteChat' or 'confirm', with the turn that asked
   // it, as the mic is pressed for the answer.
   let asking = null;
-  // Delete chat's question on screen, with the conversation it's for, while
-  // it waits for your answer.
+  // The question on screen, with the conversation it's for, while it waits
+  // for your answer.
   let dialog = null;
 
   const chatting = () => settings.autoSend || settings.readReplies;
@@ -5848,7 +5948,7 @@ function voiceChat(host) {
   const awaitsReply = () => settings.readReplies || again() || confirms();
 
   // Ends the turn, and stops whatever's read aloud, such as its reply, and
-  // closes Delete chat's question, unless it's still waiting for the answer.
+  // closes the question on screen, unless it's still waiting for the answer.
   function end({ keepDialog = false } = {}) {
     if (!keepDialog) closeDialog();
     turn = null;
@@ -5894,7 +5994,7 @@ function voiceChat(host) {
     asking = null;
     if (!chatting()) return;
     // Pressing the mic while the reply is read talks over it.
-    end({ keepDialog: asked?.question === 'deleteChat' });
+    end({ keepDialog: !!asked });
     const id = openConversationId();
     const current = { stage: 'listening', id, baseline: id ? undefined : null, sawActive: false };
     // The answer goes on with the turn that asked, still waiting for its
@@ -6008,7 +6108,7 @@ function voiceChat(host) {
       else speak([SAY.nothingToArchive]);
     } else if (command === 'deleteChat') {
       if (current.id) {
-        askDelete(current.id);
+        ask('deleteChat', { title: SAY.askDeleteTitle, description: SAY.askDeleteHint });
         speak([SAY.askDelete], () => listenAgain({ question: 'deleteChat' }));
       } else {
         speak([SAY.nothingToDelete]);
@@ -6044,12 +6144,12 @@ function voiceChat(host) {
     );
   }
 
-  // Your answer to the question, 'yes', 'no' or null for neither: anything
-  // but yes keeps the chat, and the agent's left for you to confirm on
-  // screen without one.
+  // Your answer to the question, 'yes', 'no' or null for neither, however
+  // it's given, which closes it on screen: anything but yes keeps the chat,
+  // and the agent's left for you to confirm on screen without one.
   function answer(question, said) {
+    closeDialog();
     if (question === 'deleteChat') {
-      closeDialog();
       if (said === 'yes') deleteChat();
       else speak([SAY.kept]);
     } else if (said) {
@@ -6059,25 +6159,51 @@ function voiceChat(host) {
     }
   }
 
-  // Shows Delete chat's question as it's asked, to answer by a click
-  // instead, which stops listening for the answer, and anything the mic
-  // heard by then isn't answered or sent.
-  function askDelete(id) {
+  // Shows the question as it's asked, to answer by a click instead, as if
+  // you'd said yes or no, or neither for Esc or a click outside it. That
+  // stops listening for the answer, and anything the mic heard by then isn't
+  // answered or sent. The answer goes on with the turn that asked.
+  function ask(question, options) {
     closeDialog();
+    const { id, baseline, sawActive, prompt } = turn;
     const close = confirmDialog({
-      title: SAY.askDeleteTitle,
-      description: SAY.askDeleteHint,
+      ...options,
       confirm: 'Yes',
       cancel: 'No',
-      onAnswer(yes) {
+      onAnswer(choice) {
         dialog = null;
         dropAnswer();
-        turn = { stage: 'answered', id };
-        if (yes) deleteChat();
-        else speak([SAY.kept]);
+        turn = { stage: 'answered', id, baseline, sawActive, prompt };
+        answer(question, choice === null ? null : choice ? 'yes' : 'no');
       },
     });
     dialog = { id, close };
+  }
+
+  // Asks you to confirm the agent's actions still waiting, saying what they
+  // are, or how many, and listing them on screen, or that it needs your
+  // confirmation when they can't be found. Approving one the agent rates a
+  // high risk is in the danger look.
+  async function askConfirm() {
+    const current = turn;
+    const actions = await host.agentServer
+      .request({
+        path: `/api/conversations/${current.id}/events/search?sort_order=TIMESTAMP_DESC&limit=100`,
+      })
+      .then((page) => pendingActions(page?.items), () => []);
+    if (turn !== current) return;
+    const described = actions.map(describeAction);
+    const shown = described.map(({ shown }) => shown[0].toUpperCase() + shown.slice(1));
+    ask('confirm', {
+      title: SAY.askConfirmTitle,
+      details: shown.length ? shown : [SAY.askConfirmGeneric],
+      description: SAY.askConfirmHint,
+      danger: actions.some((action) => action.security_risk === 'HIGH'),
+    });
+    let question = SAY.askConfirm;
+    if (described.length === 1) question = SAY.askConfirmAction(described[0].spoken);
+    else if (described.length > 1) question = SAY.askConfirmActions(described.length);
+    speak([question], () => listenAgain({ question: 'confirm' }));
   }
 
   function closeDialog() {
@@ -6231,7 +6357,7 @@ function voiceChat(host) {
     }
     if (needsYou && confirms()) {
       current.prompt = info.leaf_event_id;
-      speak([SAY.askConfirm], () => listenAgain({ question: 'confirm' }));
+      askConfirm();
     } else if (!settings.readReplies) {
       if (status === 'finished') listenAgain();
       else end();
@@ -6279,7 +6405,7 @@ function voiceChat(host) {
     const { baseline, sawActive, prompt } = turn;
     const opening = opened !== undefined;
     const id = opening ? opened : turn.id;
-    end({ keepDialog: question === 'deleteChat' });
+    end({ keepDialog: !!question });
     const allowed = () => (question || opening ? chatting() : again());
     if (!allowed()) return;
     let started;
@@ -6318,7 +6444,7 @@ function voiceChat(host) {
   }
 
   // A key press ends the turn, unless it's while you're talking, as dictation
-  // takes keys too, or in Delete chat's question, which takes its own.
+  // takes keys too, or in the question on screen, which takes its own.
   function onKeyDown(event) {
     if (dialog || (!at('waiting') && !at('speaking'))) return;
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
