@@ -189,6 +189,45 @@ test('says when the agent needs your confirmation, without listening again', asy
   assert.equal(listening(page), false);
 });
 
+for (const [status, text] of [
+  ['error', 'The agent stopped with an error.'],
+  ['stuck', 'The agent got stuck.'],
+]) {
+  test(`says when the agent is ${status}, without listening again`, async (t) => {
+    const { page, host } = await voiceChat(t);
+    await say(page, 'Run the tests');
+    await reply(page, host, status);
+
+    assert.deepEqual(page.utterances, [text]);
+    await page.finishSpeaking();
+    assert.equal(listening(page), false);
+  });
+}
+
+test("says when the Agent Server can't be reached, and stops waiting", async (t) => {
+  const { page, host } = await voiceChat(t);
+  await say(page, 'Run the tests');
+  host.agentServer.request = async () => {
+    throw new Error('offline');
+  };
+  for (let check = 1; check < 5; check++) await page.wait(2000);
+  assert.deepEqual(page.utterances, []);
+
+  await page.wait(2000);
+  assert.deepEqual(page.utterances, ["Can't reach the agent."]);
+  await page.finishSpeaking();
+  assert.equal(listening(page), false);
+  assert.equal(page.wakeLocks, 0);
+
+  let checks = 0;
+  host.agentServer.request = async () => {
+    checks += 1;
+    throw new Error('offline');
+  };
+  for (let check = 0; check < 5; check++) await page.wait(2000);
+  assert.equal(checks, 0);
+});
+
 test('stops reading when you press a key', async (t) => {
   const { page, host } = await voiceChat(t);
   await say(page, 'Run the tests');

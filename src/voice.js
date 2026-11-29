@@ -19,12 +19,15 @@ const REPLY_CHECK_MS = 2000;
 const SEND_CHECK_MS = 100;
 const SEND_TIMEOUT_MS = 3000;
 const TRANSCRIBE_TIMEOUT_MS = 30000;
+// How many checks for the reply can fail in a row before giving up on it.
+const FAILED_CHECKS = 5;
 
 // What's said instead of a reply.
 const SAY = {
   waiting_for_confirmation: 'The agent needs your confirmation.',
   error: 'The agent stopped with an error.',
   stuck: 'The agent got stuck.',
+  unreachable: "Can't reach the agent.",
 };
 
 const findMic = () => document.querySelector(MIC);
@@ -191,12 +194,21 @@ export function voiceChat(host) {
   async function checkReply() {
     const current = turn;
     current.id ??= openConversationId();
+    let failed = false;
     const info = current.id
       ? await loadConversations([current.id])
           .then(([result]) => result)
-          .catch(() => null)
+          .catch(() => {
+            failed = true;
+            return null;
+          })
       : null;
     if (turn !== current) return;
+    current.failures = failed ? (current.failures ?? 0) + 1 : 0;
+    if (current.failures >= FAILED_CHECKS) {
+      speak([SAY.unreachable], false);
+      return;
+    }
     const status = info?.execution_status;
     const message = info?.last_user_message_id;
     const answered =
