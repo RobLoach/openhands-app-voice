@@ -927,6 +927,176 @@ test('"Delete chat" on a new chat says there\'s none to delete', async (t) => {
   assert.deepEqual(page.sent, []);
 });
 
+// Delete chat's question on screen, and its buttons.
+const dialog = (page) => page.document.querySelector('[role="alertdialog"]');
+const keepButton = (page) => page.document.querySelector('[data-testid="voice-dialog-cancel"]');
+const deleteButton = (page) => page.document.querySelector('[data-testid="voice-dialog-confirm"]');
+const press = (page, key, target = page.document.activeElement) =>
+  target.dispatchEvent(new page.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+test('"Delete chat" shows its question on screen as it asks, with focus on Keep', async (t) => {
+  const { page } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+
+  const shown = dialog(page);
+  assert.ok(shown);
+  assert.equal(shown.getAttribute('aria-modal'), 'true');
+  assert.ok(shown.hasAttribute('data-voice-own'));
+  const title = page.document.getElementById(shown.getAttribute('aria-labelledby'));
+  const hint = page.document.getElementById(shown.getAttribute('aria-describedby'));
+  assert.equal(title.textContent, 'Delete this chat?');
+  assert.equal(hint.textContent, 'Say "yes" to delete it or "no" to keep it, or choose below.');
+  assert.deepEqual(
+    [...shown.querySelectorAll('button')].map((button) => button.textContent),
+    ['Keep', 'Delete'],
+  );
+  assert.equal(page.document.activeElement, keepButton(page));
+
+  // Tab goes round its buttons, and keys stay in it: they don't reach
+  // Canvas's shortcuts, nor end the turn as it's asked.
+  let reached = 0;
+  page.document.addEventListener('keydown', () => (reached += 1));
+  press(page, 'Tab');
+  assert.equal(page.document.activeElement, deleteButton(page));
+  press(page, 'Tab');
+  assert.equal(page.document.activeElement, keepButton(page));
+  press(page, 'k');
+  assert.equal(reached, 0);
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+  assert.ok(dialog(page));
+});
+
+test('"Delete chat" shows its question though there\'s no voice to read it, and listens', async (t) => {
+  const { page } = await voiceChat(t, { ...DELETE_ON, onDeviceOnly: true }, []);
+  await say(page, 'Delete chat');
+
+  assert.deepEqual(page.utterances, []);
+  assert.ok(dialog(page));
+  assert.equal(listening(page), true);
+});
+
+test('"Delete chat" closes its question once you answer it aloud', async (t) => {
+  for (const [said, deleted, spoken] of [
+    ['Yes', [A], 'Deleted.'],
+    ['nope', [], 'Kept it.'],
+  ]) {
+    await t.test(said, async (t) => {
+      const { page, host } = await voiceChat(t, DELETE_ON);
+      await say(page, 'Delete chat');
+      await page.finishSpeaking();
+      await answer(page, said);
+
+      assert.equal(dialog(page), null);
+      assert.deepEqual(host.deleted, deleted);
+      assert.deepEqual(page.utterances.slice(1), [spoken]);
+      assert.deepEqual(page.sent, []);
+    });
+  }
+});
+
+test('"Delete chat" keeps the chat and closes its question when you say nothing', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+  await page.finishSpeaking();
+  await answer(page, '');
+  await page.wait(3000);
+
+  assert.equal(dialog(page), null);
+  assert.deepEqual(host.deleted, []);
+  assert.deepEqual(page.utterances.slice(1), ['Kept it.']);
+});
+
+test('clicking Delete deletes the chat, stopping the mic, and what it heard is dropped', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+  await page.finishSpeaking();
+  assert.equal(listening(page), true);
+
+  deleteButton(page).click();
+  await flush();
+  assert.equal(dialog(page), null);
+  assert.equal(listening(page), false);
+  assert.deepEqual(host.deleted, [A]);
+  assert.deepEqual(host.navigations, ['/conversations']);
+  assert.deepEqual(page.utterances.slice(1), ['Deleted.']);
+
+  // What Canvas heard comes in after.
+  page.document.querySelector('[data-testid="chat-input"]').textContent = 'Yes';
+  await page.wait(3000);
+  await page.finishSpeaking();
+  assert.equal(composerText(page), '');
+  assert.deepEqual(host.deleted, [A]);
+  assert.deepEqual(page.sent, []);
+  assert.deepEqual(page.utterances.slice(1), ['Deleted.']);
+  assert.equal(listening(page), false);
+});
+
+test('clicking Delete while the question is read deletes the chat without listening', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+  deleteButton(page).click();
+  await flush();
+  await page.finishSpeaking();
+  await page.wait(1000);
+
+  assert.deepEqual(host.deleted, [A]);
+  assert.deepEqual(page.utterances, ['Delete this chat? Say yes to delete it.', 'Deleted.']);
+  assert.equal(listening(page), false);
+});
+
+test('Keep, Esc or a click outside the question keeps the chat, stopping the mic', async (t) => {
+  const ways = {
+    Keep: (page) => keepButton(page).click(),
+    Esc: (page) => press(page, 'Escape'),
+    outside: (page) => dialog(page).firstElementChild.click(),
+  };
+  for (const [way, choose] of Object.entries(ways)) {
+    await t.test(way, async (t) => {
+      const { page, host } = await voiceChat(t, DELETE_ON);
+      const send = page.document.querySelector('[data-testid="submit-button"]');
+      send.focus();
+      await say(page, 'Delete chat');
+      await page.finishSpeaking();
+
+      choose(page);
+      await flush();
+      assert.equal(dialog(page), null);
+      assert.equal(page.document.activeElement, send);
+      assert.equal(listening(page), false);
+      assert.deepEqual(page.utterances.slice(1), ['Kept it.']);
+
+      page.document.querySelector('[data-testid="chat-input"]').textContent = 'Yes';
+      await page.wait(3000);
+      await page.finishSpeaking();
+      assert.equal(composerText(page), '');
+      assert.deepEqual(host.deleted, []);
+      assert.deepEqual(page.sent, []);
+      assert.equal(listening(page), false);
+    });
+  }
+});
+
+test('leaving the conversation closes Delete chat\'s question', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+  page.navigate(`/conversations/${B}`);
+  page.mutate();
+  await flush();
+
+  assert.equal(dialog(page), null);
+  assert.deepEqual(host.deleted, []);
+});
+
+test('turning voice chat off closes Delete chat\'s question', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+  await page.changeSettings({});
+
+  assert.equal(dialog(page), null);
+  assert.deepEqual(host.deleted, []);
+});
+
 test('"Archive chat" archives the chat, keeping its tags, and opens a new chat', async (t) => {
   for (const phrase of ['Archive chat', 'archive this conversation.']) {
     await t.test(phrase, async (t) => {
