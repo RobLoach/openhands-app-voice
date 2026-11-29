@@ -4,15 +4,24 @@ An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the age
 
 ## Features
 
-### Talking
+The settings page puts these in a card for each group. A setting that does nothing without another is greyed out until you turn that one on, and **Reset settings** offers to **Undo**.
+
+### Voice chat
 
 | Name | What it does |
 | :-- | :-- |
 | **Send when the mic stops** | After you speak a message with Canvas's mic, sends it. Say "stop" to press Canvas's Stop, "never mind" to send nothing, "repeat that" to hear the last reply again, or "new chat" to start one. |
 | **Read replies aloud** | After you speak a message with Canvas's mic and it's sent, by you or by Send when the mic stops, reads the agent's reply aloud, keeping a phone's screen awake meanwhile. Code stays in the chat rather than being read out, and it tells you when the agent needs your confirmation or stops with an error. With Send when the mic stops on too, it then turns the mic back on for your next message. Pressing a key while it waits or reads, or opening another conversation, stops it. |
+| **Listening chime** | Plays a short chime when Canvas listens again after reading a reply, so you know when to talk. |
+
+With both Send when the mic stops and Read replies aloud on, it's a voice conversation: speak, and Canvas sends it, reads the reply aloud, then listens again. The settings page says what the two do together.
+
+### Mic
+
+| Name | What it does |
+| :-- | :-- |
 | **Hands-free** | Stops Canvas's mic once you stop talking, or after 10 seconds of silence, so with Send when the mic stops and Read replies aloud you never have to tap it. |
 | **Pause before sending** | How long Hands-free waits after you stop talking before it stops the mic: Short (1.5 s), Medium (3 s, the default) or Long (5 s). |
-| **Listening chime** | Plays a short chime when Canvas listens again after reading a reply, so you know when to talk. |
 | **Keyboard shortcut** | <kbd>Alt</kbd>+<kbd>V</kbd> starts or stops Canvas's mic, from the message box too. |
 
 ### Reading aloud
@@ -20,10 +29,15 @@ An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the age
 | Name | What it does |
 | :-- | :-- |
 | **Read aloud buttons** | Adds a button beside the copy button on the agent's messages that reads the message aloud, or stops reading it. <kbd>Esc</kbd> stops it too. |
-| **Keep voice on this device** | On by default. Keeps your voice on your device: what's read aloud only uses voices that run on it, and what you say to Canvas's mic is only recognised on it, so neither goes to Google or Microsoft. With no voice on your device to read with, nothing is read. Voices count as online when the browser says so, or when they're named as Microsoft's online ones, have network ids, or are Google's without a local id. Without a **Voice input** server, Canvas's mic uses your browser's speech recognition, which this asks to work on your device: Chrome 139 and later can, once it downloads the language, which the settings page offers to do. Elsewhere Canvas's mic is blocked. Turn it off for the online voices, such as Edge's "Natural" ones and Chrome's Google voices, which often sound better. |
-| **Voice** | Which of your browser's English voices reads aloud. **Automatic** picks the best one for your region, as [Readium Speech](https://github.com/readium/speech) rates them. The list groups them by region, best first, with each one's quality and whether it sends what it reads online underneath, hides novelty voices, and reads a sample in each voice you pick, which **Preview** plays again. |
+| **Voice** | Which of your browser's English voices reads aloud. **Automatic** picks the best one for your region, as [Readium Speech](https://github.com/readium/speech) rates them. The list groups them by region, best first, with each one's quality and whether it sends what it reads online underneath, hides novelty voices, and reads a sample in each voice you pick, which **Preview** plays again. The settings page shows the voice picked, with the list folded under **Change voice**. |
 | **Reading speed** | How fast replies and messages are read, from 0.75× to 2×. |
 | **Volume** | How loud replies, messages and the listening chime are, from 25% to 100% of your device's volume. |
+
+### Privacy
+
+| Name | What it does |
+| :-- | :-- |
+| **Keep voice on this device** | On by default. Keeps your voice on your device: what's read aloud only uses voices that run on it, and what you say to Canvas's mic is only recognised on it, so neither goes to Google or Microsoft. With no voice on your device to read with, nothing is read. Voices count as online when the browser says so, or when they're named as Microsoft's online ones, have network ids, or are Google's without a local id. Without a **Voice input** server, Canvas's mic uses your browser's speech recognition, which this asks to work on your device: Chrome 139 and later can, once it downloads the language, which the settings page offers to do. Elsewhere Canvas's mic is blocked. Turn it off for the online voices, such as Edge's "Natural" ones and Chrome's Google voices, which often sound better. |
 
 ## Install
 

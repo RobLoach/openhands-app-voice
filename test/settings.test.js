@@ -14,7 +14,7 @@ test('lists every switch under its group, off at first but one', async (t) => {
   await openSettings(page);
 
   const headings = [...page.document.querySelectorAll('h3')].map((h) => h.textContent);
-  assert.deepEqual(headings, ['Talking', 'Reading aloud']);
+  assert.deepEqual(headings, ['Voice chat', 'Mic', 'Reading aloud', 'Privacy']);
   for (const key of SWITCH_KEYS) {
     assert.equal(switchFor(page, key).checked, false, key);
     assert.ok(page.document.getElementById(`voice-${key}-hint`).textContent, key);
@@ -23,26 +23,95 @@ test('lists every switch under its group, off at first but one', async (t) => {
   assert.equal(switchFor(page, 'onDeviceOnly').checked, true);
 });
 
-test('offers Pause before sending after Hands-free, Medium at first', async (t) => {
-  const page = setupPage(t, { url: SETTINGS_URL });
+const hint = (page, key) => page.document.getElementById(`voice-${key}-hint`).textContent;
+const pauseSelect = (page) =>
+  page.document.querySelector('[data-testid="voice-pauseBeforeSending-select"]');
+
+test('offers Pause before sending under Hands-free, Medium at first', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL, settings: { handsFree: true } });
   await openSettings(page);
-  const select = page.document.querySelector('[data-testid="voice-pauseBeforeSending-select"]');
+  const select = pauseSelect(page);
   assert.equal(select.value, 'medium');
+  assert.equal(select.disabled, false);
   assert.deepEqual(
     [...select.options].map((option) => option.textContent),
     ['Short (1.5 s)', 'Medium (3 s)', 'Long (5 s)'],
   );
-  assert.equal(
-    page.document.getElementById('voice-pauseBeforeSending-hint').textContent,
-    'How long Hands-free waits after you stop talking.',
-  );
-  const handsFree = switchFor(page, 'handsFree').closest('.flex-col');
-  assert.equal(handsFree.nextElementSibling, select.parentElement);
+  assert.equal(hint(page, 'pauseBeforeSending'), 'How long Hands-free waits after you stop talking.');
+  const handsFreeRow = switchFor(page, 'handsFree').closest('.justify-between');
+  assert.equal(handsFreeRow.nextElementSibling, select.closest('.justify-between'));
 
   select.value = 'long';
   select.dispatchEvent(new page.window.Event('change'));
   await flush();
   assert.equal(stored(page).pauseBeforeSending, 'long');
+});
+
+test('greys out a setting until the switches it needs are on', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  await openSettings(page);
+  assert.equal(pauseSelect(page).disabled, true);
+  assert.equal(hint(page, 'pauseBeforeSending'), 'Turn on Hands-free to use this.');
+  assert.equal(switchFor(page, 'listeningChime').disabled, true);
+  assert.equal(
+    hint(page, 'listeningChime'),
+    'Turn on Send when the mic stops and Read replies aloud to use this.',
+  );
+
+  switchFor(page, 'autoSend').click();
+  await flush();
+  assert.equal(hint(page, 'listeningChime'), 'Turn on Read replies aloud to use this.');
+  switchFor(page, 'readReplies').click();
+  await flush();
+  assert.equal(switchFor(page, 'listeningChime').disabled, false);
+  assert.equal(hint(page, 'listeningChime'), 'Chime when Canvas listens again, so you know when to talk.');
+});
+
+test('says what Send when the mic stops and Read replies aloud do together', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  await openSettings(page);
+  const summary = () => page.document.querySelector('[data-testid="voice-chat-summary"]');
+  assert.equal(summary(), null);
+
+  switchFor(page, 'autoSend').click();
+  await flush();
+  assert.equal(summary().textContent, 'Speak, and Canvas sends it.');
+  switchFor(page, 'readReplies').click();
+  await flush();
+  assert.equal(summary().textContent, 'Speak, and Canvas sends it, reads the reply aloud, then listens again.');
+  switchFor(page, 'autoSend').click();
+  await flush();
+  assert.equal(summary().textContent, 'Speak, check it and send it yourself, then hear the reply.');
+  switchFor(page, 'readReplies').click();
+  await flush();
+  assert.equal(summary(), null);
+});
+
+test('Undo puts back the settings Reset settings cleared', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL, settings: { readAloud: true, volume: '0.5' } });
+  await openSettings(page);
+  page.document.querySelector('[data-testid="voice-reset-settings"]').click();
+  await flush();
+  assert.equal(stored(page), null);
+  assert.equal(switchFor(page, 'readAloud').checked, false);
+
+  page.document.querySelector('[data-testid="voice-undo-reset"]').click();
+  await flush();
+  assert.equal(stored(page).readAloud, true);
+  assert.equal(stored(page).volume, '0.5');
+  assert.equal(switchFor(page, 'readAloud').checked, true);
+  assert.equal(page.document.querySelector('[data-testid="voice-undo-reset"]'), null);
+});
+
+test('Undo goes once you change a setting after Reset settings', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  await openSettings(page);
+  page.document.querySelector('[data-testid="voice-reset-settings"]').click();
+  await flush();
+  switchFor(page, 'readAloud').click();
+  await flush();
+
+  assert.equal(page.document.querySelector('[data-testid="voice-undo-reset"]'), null);
 });
 
 test('saves a switch, and Reset settings puts them all back', async (t) => {

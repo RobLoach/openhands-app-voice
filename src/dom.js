@@ -47,14 +47,3 @@ export function textButton(testid, text, onClick, look = 'underline') {
   button.addEventListener('click', onClick);
   return button;
 }
-
-// The parts of this app's pages, as Canvas lays out its settings pages.
-export const pageHeader = (title, description) =>
-  el(
-    'div',
-    'min-w-0 space-y-1',
-    el('h2', 'text-xl font-semibold leading-6 text-foreground', title),
-    el('p', 'max-w-2xl text-sm text-tertiary-light', description),
-  );
-export const pageSection = (title, ...children) =>
-  el('section', 'flex min-w-0 flex-col gap-3', el('h3', 'text-base font-semibold text-foreground', title), ...children);

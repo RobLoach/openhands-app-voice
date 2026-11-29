@@ -7,37 +7,45 @@ import { requestMic, speechProblem } from './audio.js';
 // default, and one with voices a choice of the browser's voices, by name.
 // check() says why a switch can't work, e.g. after a permission was revoked;
 // enable(), which defaults to check(), may also ask the browser for what it
-// needs. The settings page lists them under their group, in this order.
-export const SWITCH_GROUPS = ['Talking', 'Reading aloud'];
+// needs. needs lists the switches it does nothing without, and paired
+// choices share a row. The settings page lists them under their group, in
+// this order.
+export const SWITCH_GROUPS = ['Voice chat', 'Mic', 'Reading aloud', 'Privacy'];
 export const SWITCHES = [
   {
     key: 'autoSend',
-    group: 'Talking',
+    group: 'Voice chat',
     label: 'Send when the mic stops',
-    description:
-      'Send what you say as soon as the mic stops. Say "stop", "repeat" or "new chat" to control the agent.',
+    description: 'Send what you say once the mic stops. Say "stop", "repeat" or "new chat" instead to control the agent.',
     check: speechProblem,
   },
   {
     key: 'readReplies',
-    group: 'Talking',
+    group: 'Voice chat',
     label: 'Read replies aloud',
-    description:
-      "Read the agent's reply aloud after a message you spoke. With both on, Canvas listens again after reading.",
+    description: "Read the agent's reply after a message you spoke.",
     check: speechProblem,
   },
   {
+    key: 'listeningChime',
+    group: 'Voice chat',
+    label: 'Listening chime',
+    description: 'Chime when Canvas listens again, so you know when to talk.',
+    needs: ['autoSend', 'readReplies'],
+  },
+  {
     key: 'handsFree',
-    group: 'Talking',
+    group: 'Mic',
     label: 'Hands-free',
-    description: 'Stop the mic once you stop talking, so you never have to tap it.',
+    description: 'Stop the mic once you stop talking.',
     enable: requestMic,
   },
   {
     key: 'pauseBeforeSending',
-    group: 'Talking',
+    group: 'Mic',
     label: 'Pause before sending',
     description: 'How long Hands-free waits after you stop talking.',
+    needs: ['handsFree'],
     // Choices as [value, label, the pause in ms].
     options: [
       ['short', 'Short (1.5 s)', 1500],
@@ -47,16 +55,10 @@ export const SWITCHES = [
     default: 'medium',
   },
   {
-    key: 'listeningChime',
-    group: 'Talking',
-    label: 'Listening chime',
-    description: 'Play a short chime when Canvas listens again after reading a reply, so you know when to talk.',
-  },
-  {
     key: 'keyboardShortcut',
-    group: 'Talking',
+    group: 'Mic',
     label: 'Keyboard shortcut',
-    description: "Press Alt+V to start or stop Canvas's mic, from the message box too.",
+    description: "Alt+V starts or stops Canvas's mic, from the message box too.",
   },
   {
     key: 'readAloud',
@@ -66,19 +68,10 @@ export const SWITCHES = [
     check: speechProblem,
   },
   {
-    key: 'onDeviceOnly',
-    group: 'Reading aloud',
-    label: 'Keep voice on this device',
-    description:
-      "Only read aloud with voices that run on this device, and only recognise what you say to Canvas's mic on it, so neither goes to Google or Microsoft.",
-    default: true,
-  },
-  {
     key: 'voice',
     group: 'Reading aloud',
     label: 'Voice',
-    description:
-      "Which of your browser's English voices reads aloud. Voices marked online send what they read to Google or Microsoft.",
+    description: 'Online voices send what they read to Google or Microsoft.',
     voices: true,
     default: '',
   },
@@ -87,6 +80,7 @@ export const SWITCHES = [
     group: 'Reading aloud',
     label: 'Reading speed',
     description: 'How fast replies and messages are read.',
+    paired: true,
     // Choices as [value, label, the speech rate].
     options: [
       ['0.75', '0.75×', 0.75],
@@ -102,7 +96,8 @@ export const SWITCHES = [
     key: 'volume',
     group: 'Reading aloud',
     label: 'Volume',
-    description: "How loud replies, messages and the listening chime are, as part of your device's volume.",
+    description: "Of replies, messages and the chime, as part of your device's.",
+    paired: true,
     // Choices as [value, label, the volume].
     options: [
       ['0.25', '25%', 0.25],
@@ -111,6 +106,13 @@ export const SWITCHES = [
       ['1', '100%', 1],
     ],
     default: '1',
+  },
+  {
+    key: 'onDeviceOnly',
+    group: 'Privacy',
+    label: 'Keep voice on this device',
+    description: 'Only read aloud and recognise what you say on this device, so neither goes to Google or Microsoft.',
+    default: true,
   },
 ];
 const DEFAULT_SETTINGS = Object.fromEntries(

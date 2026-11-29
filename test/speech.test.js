@@ -243,6 +243,37 @@ test('leaves the voice to the browser until it has some, with online voices allo
   assert.equal(utterance.lang, 'en');
 });
 
+test('shows the voice picked, with the list folded away until you open it', async (t) => {
+  const page = await settingsPage(t);
+  await flush();
+  const more = page.document.querySelector('[data-testid="voice-voice-list"]').closest('details');
+  const change = page.document.querySelector('[data-testid="voice-voice-change"]');
+  const current = () =>
+    page.document.querySelector('[data-testid="voice-voice-current"] span').textContent;
+  assert.equal(more.open, false);
+  assert.equal(change.textContent, 'Change voice');
+  assert.equal(current(), 'Automatic');
+
+  more.open = true;
+  more.dispatchEvent(new page.window.Event('toggle'));
+  assert.equal(change.textContent, 'Hide voices');
+  const other = page.document.querySelector('[data-testid="voice-voice-radio"]:not([value=""])');
+  other.click();
+  assert.equal(current(), other.closest('label').querySelector('span > span').textContent);
+
+  // It stays open as the page redraws.
+  await page.changeSettings({ readAloud: true, voice: other.value });
+  assert.equal(page.document.querySelector('[data-testid="voice-voice-list"]').closest('details').open, true);
+});
+
+test('puts Reading speed and Volume side by side', async (t) => {
+  const page = await settingsPage(t);
+  const speed = page.document.querySelector('[data-testid="voice-readingSpeed-select"]');
+  const volume = page.document.querySelector('[data-testid="voice-volume-select"]');
+
+  assert.equal(speed.closest('.grid'), volume.closest('.grid'));
+});
+
 test('lists Reading speed under Reading aloud', async (t) => {
   const page = await settingsPage(t);
   const select = page.document.querySelector('[data-testid="voice-readingSpeed-select"]');
