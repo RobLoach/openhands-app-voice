@@ -22,6 +22,8 @@ const SEND_TIMEOUT_MS = 3000;
 const TRANSCRIBE_TIMEOUT_MS = 30000;
 // How long to wait for you to send what you said yourself.
 const DICTATED_TIMEOUT_MS = 300000;
+// How long to wait for a new chat's mic, as Canvas opens its page.
+const NEW_CHAT_TIMEOUT_MS = 5000;
 // How many checks for the reply can fail in a row before giving up on it.
 const FAILED_CHECKS = 5;
 
@@ -224,7 +226,8 @@ export function voiceChat(host) {
   }
 
   // "Stop" presses Canvas's Stop, for a run you talked over; "repeat" reads
-  // the last reply again; "new chat" opens one and listens there; "delete
+  // the last reply again; "new chat" opens one and listens there, even
+  // without Listen again after a reply; "delete
   // chat" asks whether to, then listens for the answer, even without Listen
   // again after a reply.
   async function runCommand(command) {
@@ -235,9 +238,11 @@ export function voiceChat(host) {
     } else if (command === 'cancel') {
       end();
     } else if (command === 'newChat') {
+      // Canvas draws the new chat's page, and its mic, afresh.
+      const stale = findMic();
       host.navigate('/conversations');
       current.id = null;
-      speak(['New chat.'], listenAgain);
+      speak(['New chat.'], () => listenAgain({ newChat: true, stale }));
     } else if (command === 'repeat' && current.id) {
       const result = await host.agentServer
         .request({ path: `/api/conversations/${current.id}/agent_final_response` })
@@ -245,7 +250,7 @@ export function voiceChat(host) {
       if (turn !== current) return;
       speak(spokenSentences(result?.response ?? ''), listenAgain);
     } else if (command === 'deleteChat') {
-      if (current.id) speak([SAY.askDelete], () => listenAgain('deleteChat'));
+      if (current.id) speak([SAY.askDelete], () => listenAgain({ question: 'deleteChat' }));
       else speak([SAY.nothingToDelete]);
     } else {
       end();
@@ -359,7 +364,7 @@ export function voiceChat(host) {
     }
     if (needsYou && confirms()) {
       current.prompt = info.leaf_event_id;
-      speak([SAY.askConfirm], () => listenAgain('confirm'));
+      speak([SAY.askConfirm], () => listenAgain({ question: 'confirm' }));
     } else if (!settings.readReplies) {
       if (status === 'finished') listenAgain();
       else end();
@@ -398,17 +403,28 @@ export function voiceChat(host) {
 
   // Presses the mic, if you're still looking at the conversation, with Send
   // when the mic stops and Listen again after a reply both on, or for the
-  // answer to a question, after the listening chime when it's on, so the
-  // chime isn't heard as you talking.
-  function listenAgain(question = null) {
+  // answer to a question, or on the new chat you asked for, after the
+  // listening chime when it's on, so the chime isn't heard as you talking.
+  // A new chat's page may still be opening, so it waits for that page's mic,
+  // rather than pressing the last page's.
+  function listenAgain({ question = null, newChat = false, stale = null } = {}) {
     const { id, baseline, sawActive, prompt } = turn;
     end();
-    const allowed = () => (question ? chatting() : again());
+    const allowed = () => (question || newChat ? chatting() : again());
     if (!allowed()) return;
+    let started;
     const press = () => {
+      started ??= Date.now();
+      if (!allowed() || document.hidden) return;
       const mic = findMic();
-      if (!allowed() || document.hidden || openConversationId() !== id) return;
-      if (!mic || mic.disabled || pressed(mic) || busy(mic)) return;
+      const ready = openConversationId() === id && mic && mic !== stale && !mic.disabled && !busy(mic);
+      if (!ready) {
+        if (newChat && Date.now() - started < NEW_CHAT_TIMEOUT_MS) {
+          timer = setTimeout(press, SEND_CHECK_MS);
+        }
+        return;
+      }
+      if (pressed(mic)) return;
       asking = question ? { question, id, baseline, sawActive, prompt } : null;
       mic.click();
     };

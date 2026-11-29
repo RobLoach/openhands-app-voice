@@ -654,6 +654,70 @@ test('"New chat" opens one', async (t) => {
   assert.deepEqual(page.utterances, ['New chat.']);
 });
 
+// Canvas opening a new chat: its address changes at once, and it draws the
+// new page, with a mic of its own, a moment later.
+function opensNewChats(page, host, after = 500) {
+  host.navigate = (path) => {
+    host.navigations.push(path);
+    page.navigate(path);
+    setTimeout(() => {
+      const fresh = mic(page).cloneNode();
+      fresh.addEventListener('click', () => {
+        fresh.setAttribute('aria-pressed', String(fresh.getAttribute('aria-pressed') !== 'true'));
+      });
+      mic(page).replaceWith(fresh);
+    }, after);
+  };
+}
+
+test('"New chat" listens on the new chat, without Listen again after a reply', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, listenAgain: false });
+  opensNewChats(page, host);
+  const old = mic(page);
+  await say(page, 'New chat');
+  assert.deepEqual(host.navigations, ['/conversations']);
+  assert.deepEqual(page.utterances, ['New chat.']);
+
+  // It waits for the new page's mic, rather than pressing the last page's.
+  await page.finishSpeaking();
+  assert.equal(old.getAttribute('aria-pressed'), 'false');
+  assert.equal(listening(page), false);
+  await elapse(page, 700);
+  assert.notEqual(mic(page), old);
+  assert.equal(listening(page), true);
+  assert.equal(old.getAttribute('aria-pressed'), 'false');
+
+  // What you say next is the new chat's first message.
+  page.document.querySelector('[data-testid="chat-input"]').textContent = 'Write a haiku';
+  mic(page).click();
+  await flush();
+  await page.wait(100);
+  assert.deepEqual(page.sent, ['Write a haiku']);
+});
+
+test('"New chat" plays the listening chime, then listens on the new chat', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, listeningChime: true });
+  opensNewChats(page, host);
+  await say(page, 'New chat');
+  await page.finishSpeaking();
+
+  assert.equal(page.tones.length, 2);
+  assert.equal(listening(page), false);
+  await elapse(page, 1000);
+  assert.equal(listening(page), true);
+});
+
+test('"New chat" stops waiting for a new chat\'s mic that never comes', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, listenAgain: false });
+  opensNewChats(page, host, 6000);
+  await say(page, 'New chat');
+  await page.finishSpeaking();
+  await elapse(page, 7000);
+
+  assert.deepEqual(host.navigations, ['/conversations']);
+  assert.equal(listening(page), false);
+});
+
 test('a command that\'s off is sent as a message', async (t) => {
   const { page } = await voiceChat(t, { autoSend: true, readReplies: true, commandStop: false });
   let stopped = 0;
