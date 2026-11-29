@@ -64,6 +64,9 @@ function thirdPartyLicenses() {
 export default {
   input: 'src/index.js',
   plugins: [nodeResolve({ browser: true }), onlyLanguages(), thirdPartyLicenses()],
+  // Readium imports i18next only for what the app doesn't use, which is left
+  // out, but i18next's module would still be bundled for its side effect.
+  treeshake: { moduleSideEffects: (id) => !id.includes('node_modules/i18next/') },
   // Readium's own dependencies warn about their circular imports and their
   // TypeScript helpers' "this", which they don't rely on.
   onwarn(warning, warn) {
