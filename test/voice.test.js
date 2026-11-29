@@ -469,7 +469,7 @@ async function askToConfirmActions(page, host, actions = [NPM_TEST], spoken = AS
 const dialogText = (page) =>
   page.document.getElementById(dialog(page).getAttribute('aria-describedby'));
 
-test('says what the agent wants to do, and shows it with Yes and No, focus on No', async (t) => {
+test('says what the agent wants to do, and shows it with Yes and No, focus on Yes', async (t) => {
   const { page, host } = await voiceChat(t);
   await askToConfirmActions(page, host);
 
@@ -490,9 +490,9 @@ test('says what the agent wants to do, and shows it with Yes and No, focus on No
   // Approving is in Canvas's primary look, not the danger one.
   assert.match(deleteButton(page).className, /\bbg-primary\b/);
   assert.doesNotMatch(deleteButton(page).className, /feedback-error/);
-  assert.equal(page.document.activeElement, keepButton(page));
-  press(page, 'Tab');
   assert.equal(page.document.activeElement, deleteButton(page));
+  press(page, 'Tab');
+  assert.equal(page.document.activeElement, keepButton(page));
 
   await page.finishSpeaking();
   assert.equal(listening(page), true);
@@ -1136,7 +1136,7 @@ const deleteButton = (page) => page.document.querySelector('[data-testid="voice-
 const press = (page, key, target = page.document.activeElement) =>
   target.dispatchEvent(new page.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 
-test('"Delete chat" shows its question on screen as it asks, with focus on Keep', async (t) => {
+test('"Delete chat" shows its question on screen as it asks, with focus on Yes', async (t) => {
   const { page } = await voiceChat(t, DELETE_ON);
   await say(page, 'Delete chat');
 
@@ -1152,21 +1152,43 @@ test('"Delete chat" shows its question on screen as it asks, with focus on Keep'
     [...shown.querySelectorAll('button')].map((button) => button.textContent),
     ['No', 'Yes'],
   );
-  assert.equal(page.document.activeElement, keepButton(page));
+  assert.equal(page.document.activeElement, deleteButton(page));
 
-  // Tab goes round its buttons, and keys stay in it: they don't reach
-  // Canvas's shortcuts, nor end the turn as it's asked.
+  // Tab and the arrow keys go round its buttons, and keys stay in it: they
+  // don't reach Canvas's shortcuts, nor end the turn as it's asked.
   let reached = 0;
   page.document.addEventListener('keydown', () => (reached += 1));
-  press(page, 'Tab');
-  assert.equal(page.document.activeElement, deleteButton(page));
-  press(page, 'Tab');
-  assert.equal(page.document.activeElement, keepButton(page));
+  for (const [key, to] of [
+    ['Tab', keepButton],
+    ['Tab', deleteButton],
+    ['ArrowLeft', keepButton],
+    ['ArrowLeft', deleteButton],
+    ['ArrowRight', keepButton],
+    ['ArrowUp', deleteButton],
+    ['ArrowDown', keepButton],
+  ]) {
+    press(page, key);
+    assert.equal(page.document.activeElement, to(page), key);
+  }
   press(page, 'k');
   assert.equal(reached, 0);
   await page.finishSpeaking();
   assert.equal(listening(page), true);
   assert.ok(dialog(page));
+});
+
+test('Enter on Yes, where focus starts, deletes the chat, as the browser presses it', async (t) => {
+  const { page, host } = await voiceChat(t, DELETE_ON);
+  await say(page, 'Delete chat');
+  await page.finishSpeaking();
+
+  // jsdom doesn't press a button for Enter, so it's clicked as the browser
+  // would once the key isn't stopped.
+  assert.equal(press(page, 'Enter'), true);
+  page.document.activeElement.click();
+  await flush();
+  assert.deepEqual(host.deleted, [A]);
+  assert.equal(dialog(page), null);
 });
 
 test('"Delete chat" shows its question though there\'s no voice to read it, and listens', async (t) => {

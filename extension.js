@@ -3034,6 +3034,9 @@ const SECONDARY_CLASS = 'border border-border bg-base-secondary text-contrast ho
 const PRIMARY_CLASS = 'bg-primary text-[var(--oh-accent-foreground)] hover:opacity-80';
 const DANGER_CLASS = 'bg-feedback-error text-contrast-foreground hover:bg-feedback-error/90';
 
+// The keys that move between its buttons: with two, each goes to the other.
+const MOVES = ['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+
 function button(testid, text, look, onClick) {
   const element = el('button', `${BUTTON_CLASS} ${look}`, text);
   element.type = 'button';
@@ -3043,13 +3046,15 @@ function button(testid, text, look, onClick) {
 }
 
 // Asks the question, with what it's about, as a line or a list of them,
-// above its description, and a button to confirm, in the danger look unless
-// it isn't, and one to cancel, which has focus, as the safe answer. Keys
-// stay in the dialog while it's open, so Canvas's shortcuts don't run, and
-// Tab goes round its buttons. It calls onAnswer(true) or (false) for the
-// buttons, or (null) for Esc or a click outside it, once, and goes; returns
-// a close() that takes it away without an answer. Focus goes back to where
-// it was as it closes. There's one at a time.
+// above its description, and a button to cancel and one to confirm, which
+// has focus, in the danger look unless it isn't. Without confirm, it only
+// tells you something, with the one button. Keys stay in the dialog while
+// it's open, so Canvas's shortcuts don't run, and Tab and the arrow keys go
+// round its buttons; Enter and Space press one as usual. It calls
+// onAnswer(true) or (false) for the buttons, or (null) for Esc or a click
+// outside it, once, and goes; returns a close() that takes it away without
+// an answer. Focus goes back to where it was as it closes. There's one at a
+// time.
 function confirmDialog({
   title,
   details = [],
@@ -3086,7 +3091,9 @@ function confirmDialog({
   descriptionElement.id = `${DIALOG_ID}-description`;
   const cancelButton = button('voice-dialog-cancel', cancel, SECONDARY_CLASS, () => answer(false));
   const confirmLook = danger ? DANGER_CLASS : PRIMARY_CLASS;
-  const confirmButton = button('voice-dialog-confirm', confirm, confirmLook, () => answer(true));
+  const confirmButton =
+    button('voice-dialog-confirm', confirm, confirmLook, () => answer(true));
+  const buttons = confirmButton ? [cancelButton, confirmButton] : [cancelButton];
   const backdrop = el('div', BACKDROP_CLASS);
   backdrop.addEventListener('click', () => answer(null));
   const root = el(
@@ -3100,7 +3107,7 @@ function confirmDialog({
         'div',
         BODY_CLASS,
         el('div', 'flex flex-col gap-2', titleElement, descriptionElement),
-        el('div', 'flex justify-end gap-2 w-full', cancelButton, confirmButton),
+        el('div', 'flex justify-end gap-2 w-full', ...buttons),
       ),
     ),
   );
@@ -3117,15 +3124,14 @@ function confirmDialog({
     if (event.key === 'Escape') {
       event.preventDefault();
       answer(null);
-    } else if (event.key === 'Tab') {
+    } else if (MOVES.includes(event.key)) {
       event.preventDefault();
-      const next = document.activeElement === cancelButton ? confirmButton : cancelButton;
-      next.focus();
+      buttons[(buttons.indexOf(document.activeElement) + 1) % buttons.length].focus();
     }
   }
   window.addEventListener('keydown', onKeyDown, true);
   document.body.append(root);
-  cancelButton.focus();
+  buttons.at(-1).focus();
   return close;
 }
 
