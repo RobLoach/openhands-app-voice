@@ -124,11 +124,19 @@ const SWITCHES = [
     check: speechProblem,
   },
   {
+    key: 'listenAgain',
+    group: 'Voice input',
+    label: 'Listen again after a reply',
+    description: "Turn the mic back on once the agent's reply has been read.",
+    needs: ['autoSend', 'readReplies'],
+    default: true,
+  },
+  {
     key: 'listeningChime',
     group: 'Voice input',
     label: 'Listening chime',
     description: 'Chime when Canvas listens again, so you know when to talk.',
-    needs: ['autoSend', 'readReplies'],
+    needs: ['autoSend', 'readReplies', 'listenAgain'],
   },
   {
     key: 'readReplies',
@@ -5397,7 +5405,8 @@ function messageSentences(article) {
 
 // Send when the mic stops, Read replies aloud and Hands-free: after you
 // speak a message with Canvas's mic, send it, read the agent's reply aloud,
-// and with both, listen again, and stop the mic once you stop talking.
+// and with both and Listen again after a reply, listen again, and stop the
+// mic once you stop talking.
 
 
 // A run's statuses while it goes.
@@ -5436,10 +5445,11 @@ function sendButton(mic) {
 }
 
 // A turn goes listening → sending → waiting → speaking, then listens again
-// by pressing the mic. Without Send when the mic stops, it goes listening →
-// dictated, until you send, → waiting → speaking, and without Read replies
-// aloud, it ends once sent. Pressing a key while it waits or speaks, leaving
-// the conversation or turning both off ends it. Each step that waits checks the turn is still the
+// by pressing the mic, or without Listen again after a reply, ends. Without
+// Send when the mic stops, it goes listening → dictated, until you send, →
+// waiting → speaking, and without Read replies aloud, it ends once sent.
+// Pressing a key while it waits or speaks, leaving the conversation or
+// turning both off ends it. Each step that waits checks the turn is still the
 // current one after.
 function voiceChat(host) {
   // Conversations from the Agent Server, by id, as its batch endpoint gives
@@ -5669,13 +5679,13 @@ function voiceChat(host) {
     });
   }
 
-  // Presses the mic, with both Send when the mic stops and Read replies
-  // aloud on, after the listening chime when it's on, so the chime isn't
-  // heard as you talking.
+  // Presses the mic, with Send when the mic stops, Read replies aloud and
+  // Listen again after a reply all on, after the listening chime when it's
+  // on, so the chime isn't heard as you talking.
   function listenAgain() {
     const { id } = turn;
     end();
-    const again = () => settings.autoSend && settings.readReplies;
+    const again = () => settings.autoSend && settings.readReplies && settings.listenAgain;
     if (!again()) return;
     const press = () => {
       const mic = findMic();

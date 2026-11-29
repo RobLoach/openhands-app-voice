@@ -9,7 +9,7 @@ const switchFor = (page, key) =>
 const stored = (page) =>
   JSON.parse(page.window.localStorage.getItem('openhands-voice:settings'));
 
-test('lists every switch under its group, off at first but one', async (t) => {
+test('lists every switch under its group, off at first but two', async (t) => {
   const page = setupPage(t, { url: SETTINGS_URL });
   await openSettings(page);
 
@@ -17,7 +17,8 @@ test('lists every switch under its group, off at first but one', async (t) => {
     assert.equal(switchFor(page, key).checked, false, key);
     assert.ok(page.document.getElementById(`voice-${key}-hint`).textContent, key);
   }
-  // But for Keep voice on this device.
+  // But for Listen again after a reply and Keep voice on this device.
+  assert.equal(switchFor(page, 'listenAgain').checked, true);
   assert.equal(switchFor(page, 'onDeviceOnly').checked, true);
 });
 
@@ -34,7 +35,7 @@ test('lists Voice input, then Voice output, each with its settings in order', as
     [...section.querySelectorAll('[id^="voice-"][id$="-hint"]')].map((hint) => hint.id.slice(6, -5)),
   ]);
   assert.deepEqual(sections, [
-    ['Voice input', ['keyboardShortcut', 'handsFree', 'pauseBeforeSending', 'autoSend', 'listeningChime']],
+    ['Voice input', ['keyboardShortcut', 'handsFree', 'pauseBeforeSending', 'autoSend', 'listenAgain', 'listeningChime']],
     ['Voice output', ['readReplies', 'readAloud', 'voice', 'readingSpeed', 'volume', 'onDeviceOnly']],
   ]);
   // Two to a row on wide screens, a wide one with a row to itself.
@@ -42,9 +43,11 @@ test('lists Voice input, then Voice output, each with its settings in order', as
   for (const key of ['keyboardShortcut', 'voice', 'onDeviceOnly']) {
     assert.ok(cell(key).classList.contains('xl:col-span-2'), key);
   }
-  for (const key of ['handsFree', 'pauseBeforeSending', 'autoSend', 'listeningChime', 'readReplies', 'readAloud']) {
+  for (const key of ['handsFree', 'pauseBeforeSending', 'autoSend', 'listenAgain', 'listeningChime', 'readReplies', 'readAloud']) {
     assert.equal(cell(key).classList.contains('xl:col-span-2'), false, key);
   }
+  // Listen again after a reply beside Send when the mic stops.
+  assert.equal(cell('autoSend').nextElementSibling, cell('listenAgain'));
 });
 
 test('offers Pause before sending under Hands-free, Medium at first', async (t) => {
@@ -118,6 +121,44 @@ test('greys out a setting until the switches it needs are on', async (t) => {
     false,
   );
   assert.equal(hint(page, 'listeningChime'), 'Chime when Canvas listens again, so you know when to talk.');
+});
+
+test('greys out Listen again after a reply, and Listening chime with it off', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  await openSettings(page);
+  assert.equal(switchFor(page, 'listenAgain').checked, true);
+  assert.equal(switchFor(page, 'listenAgain').disabled, true);
+  assert.ok(switchFor(page, 'listenAgain').closest('label').classList.contains('opacity-50'));
+  assert.equal(
+    hint(page, 'listenAgain'),
+    'Turn on Send when the mic stops and Read replies aloud to use this.',
+  );
+
+  switchFor(page, 'autoSend').click();
+  await flush();
+  assert.equal(switchFor(page, 'listenAgain').disabled, true);
+  assert.equal(hint(page, 'listenAgain'), 'Turn on Read replies aloud to use this.');
+  switchFor(page, 'readReplies').click();
+  await flush();
+  assert.equal(switchFor(page, 'listenAgain').disabled, false);
+  assert.equal(hint(page, 'listenAgain'), "Turn the mic back on once the agent's reply has been read.");
+  assert.equal(switchFor(page, 'listeningChime').disabled, false);
+
+  switchFor(page, 'listenAgain').click();
+  await flush();
+  assert.equal(stored(page).listenAgain, false);
+  assert.equal(switchFor(page, 'listeningChime').disabled, true);
+  assert.ok(switchFor(page, 'listeningChime').closest('label').classList.contains('opacity-50'));
+  assert.equal(hint(page, 'listeningChime'), 'Turn on Listen again after a reply to use this.');
+});
+
+test('names every switch Listening chime needs while all are off', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL, settings: { listenAgain: false } });
+  await openSettings(page);
+  assert.equal(
+    hint(page, 'listeningChime'),
+    'Turn on Send when the mic stops, Read replies aloud, and Listen again after a reply to use this.',
+  );
 });
 
 test('Undo puts back the settings Reset settings cleared', async (t) => {

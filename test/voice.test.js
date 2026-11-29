@@ -88,6 +88,27 @@ test('sends what you said, reads the reply aloud, then listens again', async (t)
   assert.equal(listening(page), true);
 });
 
+test('with Listen again after a reply off, reads the reply and stops', async (t) => {
+  const { page, host } = await voiceChat(t, {
+    autoSend: true,
+    readReplies: true,
+    listenAgain: false,
+    listeningChime: true,
+  });
+  await say(page, 'Run the tests');
+  assert.deepEqual(page.sent, ['Run the tests']);
+
+  await reply(page, host);
+  assert.deepEqual(page.utterances, ['Done.', 'All tests pass.']);
+  assert.equal(page.wakeLocks, 1);
+
+  await page.finishSpeaking();
+  await page.wait(1000);
+  assert.deepEqual(page.tones, []);
+  assert.equal(listening(page), false);
+  assert.equal(page.wakeLocks, 0);
+});
+
 test('with only Send when the mic stops, sends what you said and reads nothing', async (t) => {
   const { page, host } = await voiceChat(t, { autoSend: true });
   await say(page, 'Run the tests');

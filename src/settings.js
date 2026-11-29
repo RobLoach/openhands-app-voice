@@ -48,11 +48,19 @@ export const SWITCHES = [
     check: speechProblem,
   },
   {
+    key: 'listenAgain',
+    group: 'Voice input',
+    label: 'Listen again after a reply',
+    description: "Turn the mic back on once the agent's reply has been read.",
+    needs: ['autoSend', 'readReplies'],
+    default: true,
+  },
+  {
     key: 'listeningChime',
     group: 'Voice input',
     label: 'Listening chime',
     description: 'Chime when Canvas listens again, so you know when to talk.',
-    needs: ['autoSend', 'readReplies'],
+    needs: ['autoSend', 'readReplies', 'listenAgain'],
   },
   {
     key: 'readReplies',
