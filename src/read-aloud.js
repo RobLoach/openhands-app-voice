@@ -3,7 +3,7 @@
 // Anything else read aloud, such as a reply read after you speak, stops it too.
 
 import { el, OWN_ATTR } from './dom.js';
-import { AGENT_MESSAGE } from './canvas.js';
+import { AGENT_MESSAGE, MESSAGE_ACTIONS } from './canvas.js';
 import { settings } from './settings.js';
 import { messageSentences } from './sentences.js';
 import { read, stopSpeaking } from './speech.js';
@@ -62,7 +62,7 @@ export function readAloudButtons() {
 
   function add() {
     for (const article of document.querySelectorAll(AGENT_MESSAGE)) {
-      const actions = article.querySelector(':scope > div.absolute');
+      const actions = article.querySelector(MESSAGE_ACTIONS);
       if (!actions || actions.querySelector(`[${READ_ALOUD_ATTR}]`)) continue;
       const button = el('button', 'button-base p-1 cursor-pointer');
       button.type = 'button';

@@ -1,7 +1,7 @@
 // Text as speech: split into sentences, a reply's Markdown stripped and its
 // code left on screen, and the agent's messages on the page read in full.
 
-import { canvasLanguage } from './canvas.js';
+import { canvasLanguage, MESSAGE_ACTIONS } from './canvas.js';
 import { plainText, speakableLinks } from './markdown.js';
 
 // Replies are cut to this many characters, and read a sentence at a time,
@@ -55,7 +55,7 @@ export function spokenSentences(markdown) {
 // as links to their hosts.
 export function messageSentences(article) {
   const copy = article.cloneNode(true);
-  for (const node of copy.querySelectorAll(':scope > div.absolute, button')) node.remove();
+  for (const node of copy.querySelectorAll(`${MESSAGE_ACTIONS}, button`)) node.remove();
   for (const code of copy.querySelectorAll('pre')) code.replaceWith(' The code is in the chat. ');
   for (const block of copy.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote')) {
     block.append('\n');

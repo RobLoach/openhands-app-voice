@@ -1,7 +1,7 @@
 // What this app reads from Canvas's page: the open conversation, its
 // language and base path, and the parts of Canvas it works with.
 
-const CONVERSATION_PATH = /\/conversations\/([0-9a-f-]{32,36})(?:\/|$)/i;
+export const CONVERSATION_PATH = /\/conversations\/([0-9a-f-]{32,36})(?:\/|$)/i;
 
 // The Agent Server's ids drop the dashes Canvas's links may have, so ids are
 // kept that way, one per conversation.
@@ -31,6 +31,10 @@ export const COMPOSER = '[data-testid="chat-input"]';
 export const SEND = '[data-testid="submit-button"]';
 export const STOP = '[data-testid="stop-button"]';
 export const AGENT_MESSAGE = 'article[data-testid="agent-message"]';
+// A message's actions, such as its copy button, within its article.
+export const MESSAGE_ACTIONS = ':scope > div.absolute';
+// Canvas's open dialogs.
+export const CANVAS_DIALOG = '[aria-modal="true"]';
 // Apps in Customize's menu, in its desktop sidebar and its compact menu, and
 // the pages that have that menu.
 export const CUSTOMIZE_APPS = '[data-testid="sidebar-extensions-/apps"]';

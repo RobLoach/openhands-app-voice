@@ -5,7 +5,8 @@
   "scripts": {
     "build": "rollup -c",
     "pretest": "npm run build",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "check:canvas": "node scripts/check-canvas.js"
   },
   "dependencies": {
     "@readium/speech": "0.21.1"
@@ -13,6 +14,7 @@
   "devDependencies": {
     "@rollup/plugin-node-resolve": "^16.0.3",
     "jsdom": "^29.1.1",
+    "playwright-core": "1.62.0",
     "rollup": "^4.63.4"
   },
   "engines": {

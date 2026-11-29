@@ -7,6 +7,8 @@ import { canvasBase, CUSTOMIZE_APPS, CUSTOMIZE_PAGE } from './canvas.js';
 
 export const SETTINGS_PAGE = 'settings';
 export const pageHref = (name, page) => `/extensions/${name}/${page}`;
+export const appSidebarLink = (name) =>
+  `[data-testid="sidebar-canvas-extension-${name}-${SETTINGS_PAGE}"]`;
 const SIDEBAR_STYLE_ID = 'openhands-voice-sidebar';
 const MENU_TESTID = 'sidebar-extensions-voice';
 // Extras, another app, puts its own link right after Apps.
@@ -85,7 +87,7 @@ function navLink(host, path, label, icon, active) {
 
 // Hide the settings page's sidebar link.
 export function sidebarLinks(name) {
-  const css = `[data-testid="sidebar-canvas-extension-${name}-${SETTINGS_PAGE}"] { display: none !important; }`;
+  const css = `${appSidebarLink(name)} { display: none !important; }`;
   return {
     refresh: () => setStyle(SIDEBAR_STYLE_ID, css),
     dispose: () => removeElement(SIDEBAR_STYLE_ID),

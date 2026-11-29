@@ -316,6 +316,10 @@ const COMPOSER = '[data-testid="chat-input"]';
 const SEND = '[data-testid="submit-button"]';
 const STOP = '[data-testid="stop-button"]';
 const AGENT_MESSAGE = 'article[data-testid="agent-message"]';
+// A message's actions, such as its copy button, within its article.
+const MESSAGE_ACTIONS = ':scope > div.absolute';
+// Canvas's open dialogs.
+const CANVAS_DIALOG = '[aria-modal="true"]';
 // Apps in Customize's menu, in its desktop sidebar and its compact menu, and
 // the pages that have that menu.
 const CUSTOMIZE_APPS = '[data-testid="sidebar-extensions-/apps"]';
@@ -340,6 +344,8 @@ function voiceInputServer() {
 
 const SETTINGS_PAGE = 'settings';
 const pageHref = (name, page) => `/extensions/${name}/${page}`;
+const appSidebarLink = (name) =>
+  `[data-testid="sidebar-canvas-extension-${name}-${SETTINGS_PAGE}"]`;
 const SIDEBAR_STYLE_ID = 'openhands-voice-sidebar';
 const MENU_TESTID = 'sidebar-extensions-voice';
 // Extras, another app, puts its own link right after Apps.
@@ -418,7 +424,7 @@ function navLink(host, path, label, icon, active) {
 
 // Hide the settings page's sidebar link.
 function sidebarLinks(name) {
-  const css = `[data-testid="sidebar-canvas-extension-${name}-${SETTINGS_PAGE}"] { display: none !important; }`;
+  const css = `${appSidebarLink(name)} { display: none !important; }`;
   return {
     refresh: () => setStyle(SIDEBAR_STYLE_ID, css),
     dispose: () => removeElement(SIDEBAR_STYLE_ID),
@@ -5236,7 +5242,7 @@ function spokenSentences(markdown) {
 // as links to their hosts.
 function messageSentences(article) {
   const copy = article.cloneNode(true);
-  for (const node of copy.querySelectorAll(':scope > div.absolute, button')) node.remove();
+  for (const node of copy.querySelectorAll(`${MESSAGE_ACTIONS}, button`)) node.remove();
   for (const code of copy.querySelectorAll('pre')) code.replaceWith(' The code is in the chat. ');
   for (const block of copy.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote')) {
     block.append('\n');
@@ -5672,7 +5678,7 @@ function readAloudButtons() {
 
   function add() {
     for (const article of document.querySelectorAll(AGENT_MESSAGE)) {
-      const actions = article.querySelector(':scope > div.absolute');
+      const actions = article.querySelector(MESSAGE_ACTIONS);
       if (!actions || actions.querySelector(`[${READ_ALOUD_ATTR}]`)) continue;
       const button = el('button', 'button-base p-1 cursor-pointer');
       button.type = 'button';
@@ -5724,7 +5730,7 @@ function keyboardShortcut() {
   function onKeyDown(event) {
     if (!settings.keyboardShortcut || event.defaultPrevented || event.isComposing) return;
     if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.code !== 'KeyV' || document.querySelector('[aria-modal="true"]')) return;
+    if (event.code !== 'KeyV' || document.querySelector(CANVAS_DIALOG)) return;
     const mic = document.querySelector(MIC);
     if (!mic || mic.disabled) return;
     event.preventDefault();
