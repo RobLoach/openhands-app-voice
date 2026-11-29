@@ -11,6 +11,7 @@ An [OpenHands](https://www.openhands.dev/) Agent Canvas app to talk with the age
 | **Send when the mic stops** | After you speak a message with Canvas's mic, sends it. Say "stop" to press Canvas's Stop, "never mind" to send nothing, "repeat that" to hear the last reply again, or "new chat" to start one. |
 | **Read replies aloud** | After you speak a message with Canvas's mic and it's sent, by you or by Send when the mic stops, reads the agent's reply aloud, keeping a phone's screen awake meanwhile. Code stays in the chat rather than being read out, and it tells you when the agent needs your confirmation or stops with an error. With Send when the mic stops on too, it then turns the mic back on for your next message. Pressing a key while it waits or reads, or opening another conversation, stops it. |
 | **Hands-free** | Stops Canvas's mic once you stop talking, or after 10 seconds of silence, so with Send when the mic stops and Read replies aloud you never have to tap it. |
+| **Pause before sending** | How long Hands-free waits after you stop talking before it stops the mic: Short (1.5 s), Medium (3 s, the default) or Long (5 s). |
 | **Listening chime** | Plays a short chime when Canvas listens again after reading a reply, so you know when to talk. |
 | **Keyboard shortcut** | <kbd>Alt</kbd>+<kbd>V</kbd> starts or stops Canvas's mic, from the message box too. |
 

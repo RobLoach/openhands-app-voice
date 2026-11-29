@@ -110,6 +110,19 @@ const SWITCHES = [
     enable: requestMic,
   },
   {
+    key: 'pauseBeforeSending',
+    group: 'Talking',
+    label: 'Pause before sending',
+    description: 'How long Hands-free waits after you stop talking.',
+    // Choices as [value, label, the pause in ms].
+    options: [
+      ['short', 'Short (1.5 s)', 1500],
+      ['medium', 'Medium (3 s)', 3000],
+      ['long', 'Long (5 s)', 5000],
+    ],
+    default: 'medium',
+  },
+  {
     key: 'listeningChime',
     group: 'Talking',
     label: 'Listening chime',
@@ -198,6 +211,10 @@ function loadSettings() {
     }),
   );
 }
+
+// A choice's value, e.g. Reading speed's rate.
+const chosen = (key) =>
+  SWITCHES.find((item) => item.key === key).options.find(([value]) => value === settings[key])?.[2] ?? 1;
 
 // Saves the settings, or with none, removes them, turning every feature off.
 function saveSettings(next) {
@@ -4435,9 +4452,6 @@ const QUALITY_LABELS = {
   veryHigh: 'Very high quality',
 };
 
-// A choice's value, e.g. Reading speed's rate.
-const chosen = (key) =>
-  SWITCHES.find((item) => item.key === key).options.find(([value]) => value === settings[key])?.[2] ?? 1;
 const volume = () => chosen('volume');
 
 // Whether Readium's been asked to find the voices, and what it found, once
@@ -5054,12 +5068,12 @@ const commandFor = (text) =>
 // level on a second stream, as Canvas's own recognition gives no sign until
 // it's stopped.
 
+
 // Hands-free listens to the mic's level every LEVEL_MS: once you've talked
-// for SPEECH_MS, a pause of SILENCE_MS stops the mic, as does saying nothing
-// for QUIET_MS.
+// for SPEECH_MS, a pause as long as Pause before sending stops the mic, as
+// does saying nothing for QUIET_MS.
 const LEVEL_MS = 50;
 const SPEECH_MS = 250;
-const SILENCE_MS = 1500;
 const QUIET_MS = 10000;
 const MIN_LEVEL = 0.015;
 
@@ -5070,6 +5084,7 @@ function silenceDetector(onSilence) {
   let stream = null;
   let context = null;
   let timer = 0;
+  const pause = chosen('pauseBeforeSending');
 
   async function start() {
     const Context = window.AudioContext ?? window.webkitAudioContext;
@@ -5110,7 +5125,7 @@ function silenceDetector(onSilence) {
         quiet += LEVEL_MS;
       }
       const talked = spoke >= SPEECH_MS;
-      if ((talked && quiet >= SILENCE_MS) || (!talked && elapsed >= QUIET_MS)) {
+      if ((talked && quiet >= pause) || (!talked && elapsed >= QUIET_MS)) {
         stop();
         onSilence();
         return;

@@ -2,12 +2,13 @@
 // level on a second stream, as Canvas's own recognition gives no sign until
 // it's stopped.
 
+import { chosen } from './settings.js';
+
 // Hands-free listens to the mic's level every LEVEL_MS: once you've talked
-// for SPEECH_MS, a pause of SILENCE_MS stops the mic, as does saying nothing
-// for QUIET_MS.
+// for SPEECH_MS, a pause as long as Pause before sending stops the mic, as
+// does saying nothing for QUIET_MS.
 const LEVEL_MS = 50;
 const SPEECH_MS = 250;
-const SILENCE_MS = 1500;
 const QUIET_MS = 10000;
 const MIN_LEVEL = 0.015;
 
@@ -18,6 +19,7 @@ export function silenceDetector(onSilence) {
   let stream = null;
   let context = null;
   let timer = 0;
+  const pause = chosen('pauseBeforeSending');
 
   async function start() {
     const Context = window.AudioContext ?? window.webkitAudioContext;
@@ -58,7 +60,7 @@ export function silenceDetector(onSilence) {
         quiet += LEVEL_MS;
       }
       const talked = spoke >= SPEECH_MS;
-      if ((talked && quiet >= SILENCE_MS) || (!talked && elapsed >= QUIET_MS)) {
+      if ((talked && quiet >= pause) || (!talked && elapsed >= QUIET_MS)) {
         stop();
         onSilence();
         return;

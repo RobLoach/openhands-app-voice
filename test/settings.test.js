@@ -23,6 +23,28 @@ test('lists every switch under its group, off at first but one', async (t) => {
   assert.equal(switchFor(page, 'onDeviceOnly').checked, true);
 });
 
+test('offers Pause before sending after Hands-free, Medium at first', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  await openSettings(page);
+  const select = page.document.querySelector('[data-testid="voice-pauseBeforeSending-select"]');
+  assert.equal(select.value, 'medium');
+  assert.deepEqual(
+    [...select.options].map((option) => option.textContent),
+    ['Short (1.5 s)', 'Medium (3 s)', 'Long (5 s)'],
+  );
+  assert.equal(
+    page.document.getElementById('voice-pauseBeforeSending-hint').textContent,
+    'How long Hands-free waits after you stop talking.',
+  );
+  const handsFree = switchFor(page, 'handsFree').closest('.flex-col');
+  assert.equal(handsFree.nextElementSibling, select.parentElement);
+
+  select.value = 'long';
+  select.dispatchEvent(new page.window.Event('change'));
+  await flush();
+  assert.equal(stored(page).pauseBeforeSending, 'long');
+});
+
 test('saves a switch, and Reset settings puts them all back', async (t) => {
   const page = setupPage(t, { url: SETTINGS_URL });
   await openSettings(page);

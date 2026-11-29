@@ -34,6 +34,19 @@ export const SWITCHES = [
     enable: requestMic,
   },
   {
+    key: 'pauseBeforeSending',
+    group: 'Talking',
+    label: 'Pause before sending',
+    description: 'How long Hands-free waits after you stop talking.',
+    // Choices as [value, label, the pause in ms].
+    options: [
+      ['short', 'Short (1.5 s)', 1500],
+      ['medium', 'Medium (3 s)', 3000],
+      ['long', 'Long (5 s)', 5000],
+    ],
+    default: 'medium',
+  },
+  {
     key: 'listeningChime',
     group: 'Talking',
     label: 'Listening chime',
@@ -122,6 +135,10 @@ export function loadSettings() {
     }),
   );
 }
+
+// A choice's value, e.g. Reading speed's rate.
+export const chosen = (key) =>
+  SWITCHES.find((item) => item.key === key).options.find(([value]) => value === settings[key])?.[2] ?? 1;
 
 // Saves the settings, or with none, removes them, turning every feature off.
 export function saveSettings(next) {

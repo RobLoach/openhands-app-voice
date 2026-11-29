@@ -347,20 +347,53 @@ test('leaves the mic alone when Send when the mic stops and Read replies aloud a
   assert.equal(page.micStreams, 0);
 });
 
-test('Hands-free stops the mic once you stop talking', async (t) => {
-  const { page } = await voiceChat(t, { handsFree: true });
+// You press the mic and talk for a second, then go quiet.
+async function talk(page) {
   mic(page).click();
   await flush();
   assert.equal(page.micStreams, 1);
-
   page.micLevel = 0.2;
   await elapse(page, 1000);
   page.micLevel = 0;
+}
+
+test('Hands-free stops the mic once you stop talking for 3 seconds', async (t) => {
+  const { page } = await voiceChat(t, { handsFree: true });
+  await talk(page);
+  await elapse(page, 1600);
+  assert.equal(listening(page), true);
+  await elapse(page, 1200);
+  assert.equal(listening(page), true);
+  await elapse(page, 400);
+  assert.equal(listening(page), false);
+  assert.equal(page.micStreams, 0);
+});
+
+test('Hands-free stops the mic after 1.5 seconds with a Short pause', async (t) => {
+  const { page } = await voiceChat(t, { handsFree: true, pauseBeforeSending: 'short' });
+  await talk(page);
   await elapse(page, 1000);
   assert.equal(listening(page), true);
   await elapse(page, 600);
   assert.equal(listening(page), false);
   assert.equal(page.micStreams, 0);
+});
+
+test('Hands-free waits 5 seconds with a Long pause', async (t) => {
+  const { page } = await voiceChat(t, { handsFree: true, pauseBeforeSending: 'long' });
+  await talk(page);
+  await elapse(page, 4800);
+  assert.equal(listening(page), true);
+  await elapse(page, 400);
+  assert.equal(listening(page), false);
+});
+
+test('Hands-free uses a Pause before sending changed since the page loaded', async (t) => {
+  const { page } = await voiceChat(t, { handsFree: true });
+  await page.changeSettings({ handsFree: true, pauseBeforeSending: 'short' });
+  await talk(page);
+  await elapse(page, 1600);
+  assert.equal(listening(page), false);
 });
 
 test('Hands-free stops the mic when you say nothing', async (t) => {

@@ -4,7 +4,7 @@
 import { WebSpeechVoiceManager } from '@readium/speech';
 import { speechProblem } from './audio.js';
 import { canvasLanguage } from './canvas.js';
-import { settings, SWITCHES } from './settings.js';
+import { chosen, settings } from './settings.js';
 
 // Only English voices so far.
 const LANGUAGE = 'en';
@@ -16,9 +16,6 @@ const QUALITY_LABELS = {
   veryHigh: 'Very high quality',
 };
 
-// A choice's value, e.g. Reading speed's rate.
-const chosen = (key) =>
-  SWITCHES.find((item) => item.key === key).options.find(([value]) => value === settings[key])?.[2] ?? 1;
 export const volume = () => chosen('volume');
 
 // Whether Readium's been asked to find the voices, and what it found, once
