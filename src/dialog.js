@@ -27,6 +27,9 @@ const DANGER_CLASS = 'bg-feedback-error text-contrast-foreground hover:bg-feedba
 // The keys that move between its buttons: with two, each goes to the other.
 const MOVES = ['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
+// The open dialog's close().
+let closeOpen = null;
+
 function button(testid, text, look, onClick) {
   const element = el('button', `${BUTTON_CLASS} ${look}`, text);
   element.type = 'button';
@@ -54,12 +57,13 @@ export function confirmDialog({
   danger = true,
   onAnswer,
 }) {
-  document.getElementById(DIALOG_ID)?.remove();
+  closeOpen?.();
   const before = document.activeElement;
   let open = true;
   const close = () => {
     if (!open) return;
     open = false;
+    if (closeOpen === close) closeOpen = null;
     window.removeEventListener('keydown', onKeyDown, true);
     const hadFocus = root.contains(document.activeElement);
     root.remove();
@@ -122,5 +126,6 @@ export function confirmDialog({
   window.addEventListener('keydown', onKeyDown, true);
   document.body.append(root);
   buttons.at(-1).focus();
+  closeOpen = close;
   return close;
 }
