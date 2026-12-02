@@ -107,6 +107,14 @@ export const SWITCHES = [
     check: speechProblem,
   },
   {
+    key: 'talkOver',
+    group: 'Voice output',
+    label: 'Talk over replies',
+    description: 'Start talking while a reply is read to stop it and listen. Best with headphones.',
+    needs: ['readReplies'],
+    enable: requestMic,
+  },
+  {
     key: 'readAloud',
     group: 'Voice output',
     label: 'Read aloud buttons',

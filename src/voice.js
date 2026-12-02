@@ -17,7 +17,7 @@ import {
 } from './canvas.js';
 import { answerFor, commandFor } from './commands.js';
 import { confirmDialog } from './dialog.js';
-import { silenceDetector } from './hands-free.js';
+import { silenceDetector, speechDetector } from './hands-free.js';
 import { spokenSentences } from './sentences.js';
 import { settings } from './settings.js';
 import { read, stopSpeaking, volume } from './speech.js';
@@ -134,6 +134,8 @@ export function voiceChat(host) {
   // Clearing what the mic heard for a question that's been answered.
   let clearing = 0;
   let stopDetector = null;
+  // Talk over replies' listening for you to start talking over a reply.
+  let stopTalkOver = null;
   let unlocked = false;
   // The screen's wake lock while a turn goes, but for a long wait for the
   // reply, as a promise of it.
@@ -165,6 +167,8 @@ export function voiceChat(host) {
     clearTimeout(timer);
     timer = 0;
     letSleep();
+    stopTalkOver?.();
+    stopTalkOver = null;
     stopSpeaking();
   }
 
@@ -580,6 +584,14 @@ export function voiceChat(host) {
       .catch(() => null);
     if (turn !== current) return;
     speak(spokenSentences(result?.response ?? ''), listenAgain);
+    // Talking over it presses the mic, which stops it, as pressing it does.
+    if (settings.talkOver && at('speaking') && turn === current) {
+      stopTalkOver = speechDetector(() => {
+        stopTalkOver = null;
+        const mic = findMic();
+        if (turn === current && mic && !mic.disabled && !pressed(mic)) mic.click();
+      });
+    }
   }
 
   // Reads the sentences, keeping the screen awake, then does what's next,

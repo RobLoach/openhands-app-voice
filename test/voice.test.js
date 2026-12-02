@@ -1748,3 +1748,59 @@ test("a reply read aloud resets the Read aloud button it talks over", async (t) 
   assert.equal(button.getAttribute('aria-label'), 'Read aloud');
   assert.deepEqual(page.utterances.slice(-2), ['Done.', 'All tests pass.']);
 });
+
+test('Talk over replies stops the reply and listens once you talk over it', async (t) => {
+  const { page, host } = await voiceChat(t, { autoSend: true, readReplies: true, talkOver: true });
+  await say(page, 'Run the tests');
+  await reply(page, host);
+  await flush();
+  assert.deepEqual(page.utterances, ['Done.', 'All tests pass.']);
+  assert.equal(page.micStreams, 1);
+
+  // A cough isn't talking.
+  page.micLevel = 0.2;
+  await elapse(page, 200);
+  page.micLevel = 0;
+  await elapse(page, 300);
+  assert.equal(listening(page), false);
+  assert.equal(page.window.speechSynthesis.speaking, true);
+
+  page.micLevel = 0.2;
+  await elapse(page, 450);
+  page.micLevel = 0;
+  assert.equal(listening(page), true);
+  assert.equal(page.window.speechSynthesis.speaking, false);
+  assert.equal(page.micStreams, 0);
+});
+
+test('Talk over replies lets go of the mic once the reply is read', async (t) => {
+  const { page, host } = await voiceChat(t, {
+    autoSend: true,
+    readReplies: true,
+    listenAgain: false,
+    talkOver: true,
+  });
+  await say(page, 'Run the tests');
+  await reply(page, host);
+  await flush();
+  assert.equal(page.micStreams, 1);
+
+  await page.finishSpeaking();
+  assert.equal(page.micStreams, 0);
+  page.micLevel = 0.2;
+  await elapse(page, 1000);
+  assert.equal(listening(page), false);
+});
+
+test('without Talk over replies, talking over a reply does nothing', async (t) => {
+  const { page, host } = await voiceChat(t);
+  await say(page, 'Run the tests');
+  await reply(page, host);
+  await flush();
+  assert.equal(page.micStreams, 0);
+
+  page.micLevel = 0.2;
+  await elapse(page, 1000);
+  assert.equal(listening(page), false);
+  assert.equal(page.window.speechSynthesis.speaking, true);
+});
