@@ -1,5 +1,6 @@
 // Keyboard shortcut: Alt+V presses Canvas's mic, from the message box too, on
-// any keyboard layout, unless one of Canvas's dialogs is open.
+// any keyboard layout, unless one of Canvas's dialogs is open. Holding it
+// presses the mic once: auto-repeats are swallowed, not clicked.
 
 import { CANVAS_DIALOG, MIC } from './canvas.js';
 import { settings } from './settings.js';
@@ -12,7 +13,7 @@ export function keyboardShortcut() {
     const mic = document.querySelector(MIC);
     if (!mic || mic.disabled) return;
     event.preventDefault();
-    mic.click();
+    if (!event.repeat) mic.click();
   }
 
   window.addEventListener('keydown', onKeyDown, true);

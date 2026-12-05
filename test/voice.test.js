@@ -1467,6 +1467,45 @@ test('Alt+V presses the mic, from the message box too', async (t) => {
   assert.equal(listening(page), true);
 });
 
+test('holding Alt+V presses the mic once, ignoring auto-repeat', async (t) => {
+  const { page } = await voiceChat(t, { keyboardShortcut: true });
+  const altV = (repeat) =>
+    new page.window.KeyboardEvent('keydown', {
+      key: '√',
+      code: 'KeyV',
+      altKey: true,
+      repeat,
+      bubbles: true,
+      cancelable: true,
+    });
+  page.document.body.dispatchEvent(altV(false));
+  assert.equal(listening(page), true);
+
+  const repeat = altV(true);
+  page.document.body.dispatchEvent(repeat);
+  assert.equal(repeat.defaultPrevented, true);
+  assert.equal(listening(page), true);
+});
+
+test('leaves Alt+V alone while a Canvas dialog is open', async (t) => {
+  const { page } = await voiceChat(t, { keyboardShortcut: true });
+  const dialog = page.document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  page.document.body.append(dialog);
+  const event = new page.window.KeyboardEvent('keydown', {
+    key: '√',
+    code: 'KeyV',
+    altKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  dialog.dispatchEvent(event);
+
+  assert.equal(event.defaultPrevented, false);
+  assert.equal(listening(page), false);
+});
+
 const readAloud = (page) => page.document.querySelector('[data-voice-read-aloud]');
 
 // A Read aloud button shows it's playing with aria-pressed, its tooltip and
