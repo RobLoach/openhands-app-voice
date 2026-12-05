@@ -49,6 +49,14 @@ test('Shift+Tab and Left and Up go back round its buttons, Tab and Right and Dow
   assert.equal(page.document.activeElement, button(page, 'confirm'));
 });
 
+test('Alt+Left is the browser\'s, not a move between its buttons', (t) => {
+  const page = setupPage(t);
+  ask();
+  button(page, 'cancel').focus();
+  assert.equal(press(page, 'ArrowLeft', { altKey: true }), true);
+  assert.equal(page.document.activeElement, button(page, 'cancel'));
+});
+
 test('the page behind a dialog is inert until it closes, as it was before', (t) => {
   const page = setupPage(t, { body: '<main>Page</main><aside inert>Already inert</aside>' });
   const main = page.document.querySelector('main');

@@ -11,7 +11,7 @@ export function playChime(volume = 1) {
   const Context = window.AudioContext ?? window.webkitAudioContext;
   if (!Context) return;
   chimes ??= new Context();
-  chimes.resume?.();
+  Promise.resolve(chimes.resume?.()).catch(() => {});
   const start = chimes.currentTime;
   [660, 880].forEach((frequency, index) => {
     const at = start + index * 0.15;

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { A, B, activateExtension, flush, openSettings, setupPage, start } from './helpers.js';
 import { confirmDialog } from '../src/dialog.js';
+import { closeChimes, playChime } from '../src/audio.js';
 
 // Canvas's message box with its mic, which toggles as Canvas's does, and its
 // send button, which sends your message and starts a run.
@@ -1751,6 +1752,15 @@ test('plays the listening chime, then listens again', async (t) => {
   assert.equal(listening(page), false);
   await page.wait(350);
   assert.equal(listening(page), true);
+});
+
+test('a chime still plays when the browser refuses to resume its sound', async (t) => {
+  const page = setupPage(t);
+  closeChimes();
+  page.window.AudioContext.prototype.resume = () => Promise.reject(new Error('Not allowed'));
+  playChime();
+  await flush();
+  assert.equal(page.tones.length, 2);
 });
 
 test('listens again without a chime while the Listening chime is off', async (t) => {

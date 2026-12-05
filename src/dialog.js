@@ -25,12 +25,14 @@ const PRIMARY_CLASS = 'bg-primary text-[var(--oh-accent-foreground)] hover:opaci
 const DANGER_CLASS = 'bg-feedback-error text-contrast-foreground hover:bg-feedback-error/90';
 
 // The keys that move between its buttons, back or forward, going round;
-// Tab goes back with Shift.
+// Tab goes back with Shift. With Alt, Ctrl or Meta they're the browser's,
+// e.g. Alt+← going back a page.
 const BACK = ['ArrowLeft', 'ArrowUp'];
 const FORWARD = ['ArrowRight', 'ArrowDown'];
 
 // Which way a key moves: -1 back, 1 forward, or 0 if it doesn't.
 function step(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return 0;
   if (event.key === 'Tab') return event.shiftKey ? -1 : 1;
   if (BACK.includes(event.key)) return -1;
   return FORWARD.includes(event.key) ? 1 : 0;
