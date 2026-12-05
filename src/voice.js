@@ -51,7 +51,6 @@ const SAY = {
   askConfirmAction: (action) => `The agent wants to ${action}. Say yes or no.`,
   askConfirmActions: (count) => `The agent wants to do ${count} things. Say yes or no.`,
   askConfirmTitle: 'Allow this?',
-  askConfirmGeneric: NEEDS_CONFIRMATION,
   askConfirmHint: 'Say "yes" or "no", or choose below.',
   accepted: 'Going ahead.',
   rejected: 'Okay, I told it no.',
@@ -279,9 +278,11 @@ export function voiceChat(host) {
     timer = setTimeout(trySend, SEND_CHECK_MS);
   }
 
+  // From now on, the turn's waiting for the reply.
+  const markWaiting = (t) => Object.assign(t, { stage: 'waiting', waiting: Date.now() });
+
   function waitForReply() {
-    turn.stage = 'waiting';
-    turn.waiting = Date.now();
+    markWaiting(turn);
     timer = setTimeout(checkReply, REPLY_CHECK_MS);
   }
 
@@ -409,7 +410,7 @@ export function voiceChat(host) {
     const shown = described.map(({ shown }) => shown[0].toUpperCase() + shown.slice(1));
     ask('confirm', {
       title: SAY.askConfirmTitle,
-      details: shown.length ? shown : [SAY.askConfirmGeneric],
+      details: shown.length ? shown : [NEEDS_CONFIRMATION],
       description: SAY.askConfirmHint,
       danger: actions.some((action) => action.security_risk === 'HIGH'),
     });
@@ -465,8 +466,7 @@ export function voiceChat(host) {
   // opens a new chat. Saving tags replaces them all, so the chat's own are
   // read first, to keep it pinned and its other tags.
   async function archiveChat() {
-    const current = turn;
-    const path = `/api/conversations/${current.id}`;
+    const path = `/api/conversations/${turn.id}`;
     const archiving = host.agentServer.request({ path }).then((conversation) =>
       host.agentServer.request({
         path,
@@ -474,22 +474,23 @@ export function voiceChat(host) {
         body: { tags: { ...conversation?.tags, archived: 'true' } },
       }),
     );
-    if (!(await worked(current, archiving, SAY.notArchived))) return;
-    toNewChat();
-    speak([SAY.archived]);
+    return leaveChat(archiving, SAY.notArchived, SAY.archived);
   }
 
   // Deletes the conversation once you've said yes, as Extras' Alt+Delete
   // does, and opens a new chat.
   async function deleteChat() {
+    const path = `/api/conversations/${turn.id}`;
+    const deleting = host.agentServer.request({ path, method: 'DELETE' });
+    return leaveChat(deleting, SAY.notDeleted, SAY.deleted);
+  }
+
+  // Opens a new chat once the request on this one works.
+  async function leaveChat(request, failure, done) {
     const current = turn;
-    const deleting = host.agentServer.request({
-      path: `/api/conversations/${current.id}`,
-      method: 'DELETE',
-    });
-    if (!(await worked(current, deleting, SAY.notDeleted))) return;
+    if (!(await worked(current, request, failure))) return;
     toNewChat();
-    speak([SAY.deleted]);
+    speak([done]);
   }
 
   // Accepts or rejects the action the agent asked about, as Canvas's buttons
@@ -541,10 +542,7 @@ export function voiceChat(host) {
     const answered =
       !!message && current.baseline !== undefined && message !== current.baseline;
     const running = ACTIVE_STATUSES.has(status);
-    if (answered && current.stage === 'dictated') {
-      current.stage = 'waiting';
-      current.waiting = Date.now();
-    }
+    if (answered && current.stage === 'dictated') markWaiting(current);
     if (
       current.stage === 'dictated' &&
       (current.lost || Date.now() - current.dictated >= DICTATED_TIMEOUT_MS)

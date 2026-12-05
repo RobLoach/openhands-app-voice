@@ -7,7 +7,7 @@ export const OWN_ATTR = 'data-voice-own';
 // One of our own elements in <head>, by id, created on first use with these
 // attributes: Chromium only picks up a manifest link that has its rel when
 // it's added.
-export function headElement(id, tag, { first = false, attributes = {} } = {}) {
+function headElement(id, tag, { first = false, attributes = {} } = {}) {
   let element = document.getElementById(id);
   if (!element) {
     element = document.createElement(tag);

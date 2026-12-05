@@ -7,13 +7,14 @@ import { el, OWN_ATTR, removeElement, setStyle } from './dom.js';
 import { canvasBase, CUSTOMIZE_APPS, CUSTOMIZE_PAGE } from './canvas.js';
 
 export const SETTINGS_PAGE = 'settings';
-export const pageHref = (name, page) => `/extensions/${name}/${page}`;
+const settingsHref = (host) => `/extensions/${host.extension.name}/${SETTINGS_PAGE}`;
 export const appSidebarLink = (name) =>
   `[data-testid="sidebar-canvas-extension-${name}-${SETTINGS_PAGE}"]`;
 // Canvas's sidebar links to every app's pages, which each app hides.
 export const APP_SIDEBAR_LINKS = 'a[data-testid^="sidebar-canvas-extension-"]';
 const SIDEBAR_STYLE_ID = 'openhands-voice-sidebar';
 const MENU_TESTID = 'sidebar-extensions-voice';
+const MENU = `[data-testid="${MENU_TESTID}"]`;
 // Extras, another app, puts its own link right after Apps.
 const EXTRAS_TESTID = 'sidebar-extensions-extras';
 
@@ -135,13 +136,11 @@ export function sidebarLinks(name) {
 // Add the settings page under Apps in Customize's menu, in its desktop
 // sidebar and its compact menu alike, after Extras' link when it's there.
 export function watchCustomizeMenu(host) {
-  const path = pageHref(host.extension.name, SETTINGS_PAGE);
-  const ours = () => document.querySelectorAll(`[data-testid="${MENU_TESTID}"]`);
   function place() {
     if (!CUSTOMIZE_PAGE.test(location.pathname)) return;
     for (const apps of document.querySelectorAll(CUSTOMIZE_APPS)) {
-      if (apps.parentElement.querySelector(`[data-testid="${MENU_TESTID}"]`)) continue;
-      const link = navLink(host, path, 'Voice', NAV_ICONS.voice, false);
+      if (apps.parentElement.querySelector(MENU)) continue;
+      const link = navLink(host, settingsHref(host), 'Voice', NAV_ICONS.voice, false);
       link.dataset.testid = MENU_TESTID;
       const extras = apps.nextElementSibling;
       (extras?.dataset.testid === EXTRAS_TESTID ? extras : apps).after(link);
@@ -150,7 +149,7 @@ export function watchCustomizeMenu(host) {
   return {
     refresh: place,
     onDomChange: place,
-    dispose: () => ours().forEach((link) => link.remove()),
+    dispose: () => document.querySelectorAll(MENU).forEach((link) => link.remove()),
   };
 }
 
@@ -170,7 +169,7 @@ export function customizeLayout(host, header, content) {
         'div',
         'flex flex-col gap-0.5 pt-0.5',
         ...CUSTOMIZE_ITEMS.map(([itemPath, label, icon]) => navLink(host, itemPath, label, icon, false)),
-        navLink(host, pageHref(host.extension.name, SETTINGS_PAGE), 'Voice', NAV_ICONS.voice, true),
+        navLink(host, settingsHref(host), 'Voice', NAV_ICONS.voice, true),
       ),
     ),
     el(

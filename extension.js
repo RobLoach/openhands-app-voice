@@ -34,8 +34,11 @@ function writeJson(key, value) {
 const CHIME_MS = 350;
 let chimes = null;
 
+const audioContextClass = () => window.AudioContext ?? window.webkitAudioContext;
+const closeAudio = (context) => Promise.resolve(context?.close?.()).catch(() => {});
+
 function playChime(volume = 1) {
-  const Context = window.AudioContext ?? window.webkitAudioContext;
+  const Context = audioContextClass();
   if (!Context) return;
   chimes ??= new Context();
   Promise.resolve(chimes.resume?.()).catch(() => {});
@@ -54,7 +57,7 @@ function playChime(volume = 1) {
 }
 
 function closeChimes() {
-  Promise.resolve(chimes?.close?.()).catch(() => {});
+  closeAudio(chimes);
   chimes = null;
 }
 
@@ -326,6 +329,7 @@ function textButton(testid, text, onClick, look = 'underline') {
 // What this app reads from Canvas's page: the open conversation, its
 // language and base path, and the parts of Canvas it works with.
 
+
 const CONVERSATION_PATH = /\/conversations\/([0-9a-f-]{32,36})(?:\/|$)/i;
 
 // The Agent Server's ids drop the dashes Canvas's links may have, so ids are
@@ -386,13 +390,8 @@ function sidebarConversations() {
 // instead of the browser's speech recognition when they have a URL.
 const VOICE_INPUT_KEY = 'openhands-transcription-endpoint';
 
-function voiceInputServer() {
-  try {
-    return !!JSON.parse(localStorage.getItem(VOICE_INPUT_KEY))?.baseUrl?.trim();
-  } catch {
-    return false;
-  }
-}
+const voiceInputServer = () =>
+  !!readJson(VOICE_INPUT_KEY, null)?.baseUrl?.trim?.();
 
 // Customize's menu: the settings page goes under Apps there, as Canvas has
 // no way for an app to add a page under Customize, and its own sidebar link
@@ -401,13 +400,14 @@ function voiceInputServer() {
 
 
 const SETTINGS_PAGE = 'settings';
-const pageHref = (name, page) => `/extensions/${name}/${page}`;
+const settingsHref = (host) => `/extensions/${host.extension.name}/${SETTINGS_PAGE}`;
 const appSidebarLink = (name) =>
   `[data-testid="sidebar-canvas-extension-${name}-${SETTINGS_PAGE}"]`;
 // Canvas's sidebar links to every app's pages, which each app hides.
 const APP_SIDEBAR_LINKS = 'a[data-testid^="sidebar-canvas-extension-"]';
 const SIDEBAR_STYLE_ID = 'openhands-voice-sidebar';
 const MENU_TESTID = 'sidebar-extensions-voice';
+const MENU = `[data-testid="${MENU_TESTID}"]`;
 // Extras, another app, puts its own link right after Apps.
 const EXTRAS_TESTID = 'sidebar-extensions-extras';
 
@@ -529,13 +529,11 @@ function sidebarLinks(name) {
 // Add the settings page under Apps in Customize's menu, in its desktop
 // sidebar and its compact menu alike, after Extras' link when it's there.
 function watchCustomizeMenu(host) {
-  const path = pageHref(host.extension.name, SETTINGS_PAGE);
-  const ours = () => document.querySelectorAll(`[data-testid="${MENU_TESTID}"]`);
   function place() {
     if (!CUSTOMIZE_PAGE.test(location.pathname)) return;
     for (const apps of document.querySelectorAll(CUSTOMIZE_APPS)) {
-      if (apps.parentElement.querySelector(`[data-testid="${MENU_TESTID}"]`)) continue;
-      const link = navLink(host, path, 'Voice', NAV_ICONS.voice, false);
+      if (apps.parentElement.querySelector(MENU)) continue;
+      const link = navLink(host, settingsHref(host), 'Voice', NAV_ICONS.voice, false);
       link.dataset.testid = MENU_TESTID;
       const extras = apps.nextElementSibling;
       (extras?.dataset.testid === EXTRAS_TESTID ? extras : apps).after(link);
@@ -544,7 +542,7 @@ function watchCustomizeMenu(host) {
   return {
     refresh: place,
     onDomChange: place,
-    dispose: () => ours().forEach((link) => link.remove()),
+    dispose: () => document.querySelectorAll(MENU).forEach((link) => link.remove()),
   };
 }
 
@@ -564,7 +562,7 @@ function customizeLayout(host, header, content) {
         'div',
         'flex flex-col gap-0.5 pt-0.5',
         ...CUSTOMIZE_ITEMS.map(([itemPath, label, icon]) => navLink(host, itemPath, label, icon, false)),
-        navLink(host, pageHref(host.extension.name, SETTINGS_PAGE), 'Voice', NAV_ICONS.voice, true),
+        navLink(host, settingsHref(host), 'Voice', NAV_ICONS.voice, true),
       ),
     ),
     el(
@@ -590,7 +588,7 @@ const NAMES = ['SpeechRecognition', 'webkitSpeechRecognition'];
 // The language Canvas's mic listens for, which the browser takes from the
 // page unless told: your region's, when it's the same language.
 function recognitionLanguage() {
-  const page = document.documentElement.lang || 'en';
+  const page = canvasLanguage();
   const yours = window.navigator.language ?? '';
   return yours.split('-')[0] === page.split('-')[0] && yours.includes('-') ? yours : page;
 }
@@ -2248,10 +2246,10 @@ const onDevice = (voice) => !isOnline(voice);
 const usable = () => (settings.onDeviceOnly ? ranked.filter(onDevice) : ranked);
 const automatic = () => automatics[settings.onDeviceOnly ? 'onDevice' : 'all'];
 
-// The browser's own voice for one of Readium's, by its name there.
+// The browser's own voices, and its voice for one of Readium's, by its name there.
+const browserVoices = () => window.speechSynthesis?.getVoices?.() ?? [];
 const nameOf = (voice) => voice.originalName ?? voice.name;
-const browserVoice = (name) =>
-  (window.speechSynthesis?.getVoices?.() ?? []).find((voice) => voice.name === name) ?? null;
+const browserVoice = (name) => browserVoices().find((voice) => voice.name === name) ?? null;
 
 const regionName = (language) => {
   try {
@@ -2326,7 +2324,7 @@ function unlistedVoice(name) {
 // Readium has picked one while Keep voice on this device is on: its default
 // if it's one.
 const onDeviceFallback = () =>
-  (window.speechSynthesis?.getVoices?.() ?? [])
+  browserVoices()
     .filter((voice) => onDevice(voice) && /^en\b/i.test(voice.lang.replace('_', '-')))
     .sort((a, b) => Number(b.default) - Number(a.default))[0] ?? null;
 
@@ -2562,8 +2560,7 @@ function buildVoiceChoice(item, onChange) {
     sampleTimer = setTimeout(() => previewVoice(picked()), SAMPLE_DELAY_MS);
   });
 
-  const hint = el('p', HINT_CLASS, item.description);
-  hint.id = `${id}-hint`;
+  const hint = rowHint(item, id);
   const preview = textButton('voice-preview', 'Preview', () => previewVoice(picked()));
   // Without speech, there's nothing to pick or hear.
   const problem = speechProblem();
@@ -2764,8 +2761,12 @@ function settingsPage(host, onChange) {
       let pair = null;
       for (const item of SWITCHES.filter((each) => each.group === group)) {
         const { row } = build(item);
-        // A paired one is hidden on its own, in its pair's cell.
-        let cell = row;
+        // Each in a cell, as Canvas's are, a wide one across both, but a
+        // paired one is hidden on its own, in its pair's cell.
+        const cell =
+          item.subgroup || !item.paired
+            ? el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row)
+            : row;
         if (item.subgroup) {
           if (!boxes.has(item.subgroup)) {
             const sub = subgroupBox(item.subgroup);
@@ -2774,13 +2775,10 @@ function settingsPage(host, onChange) {
             rows.push(sub.box);
           }
           const sub = boxes.get(item.subgroup);
-          cell = el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row);
           sub.grid.append(cell);
           sub.cells.push(cell);
           pair = null;
         } else if (!item.paired) {
-          // Each in a cell, as Canvas's are, a wide one across both.
-          cell = el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row);
           rows.push(cell);
           pair = null;
         } else if (pair) {
@@ -3235,7 +3233,7 @@ function watchMic(audio, onLevel) {
   let timer = 0;
 
   async function start() {
-    const Context = window.AudioContext ?? window.webkitAudioContext;
+    const Context = audioContextClass();
     if (!Context || !window.navigator.mediaDevices?.getUserMedia) return;
     try {
       stream = await window.navigator.mediaDevices.getUserMedia({ audio });
@@ -3275,7 +3273,7 @@ function watchMic(audio, onLevel) {
     clearTimeout(timer);
     for (const track of stream?.getTracks() ?? []) track.stop();
     stream = null;
-    Promise.resolve(context?.close?.()).catch(() => {});
+    closeAudio(context);
     context = null;
   }
 
@@ -3421,7 +3419,6 @@ const SAY = {
   askConfirmAction: (action) => `The agent wants to ${action}. Say yes or no.`,
   askConfirmActions: (count) => `The agent wants to do ${count} things. Say yes or no.`,
   askConfirmTitle: 'Allow this?',
-  askConfirmGeneric: NEEDS_CONFIRMATION,
   askConfirmHint: 'Say "yes" or "no", or choose below.',
   accepted: 'Going ahead.',
   rejected: 'Okay, I told it no.',
@@ -3649,9 +3646,11 @@ function voiceChat(host) {
     timer = setTimeout(trySend, SEND_CHECK_MS);
   }
 
+  // From now on, the turn's waiting for the reply.
+  const markWaiting = (t) => Object.assign(t, { stage: 'waiting', waiting: Date.now() });
+
   function waitForReply() {
-    turn.stage = 'waiting';
-    turn.waiting = Date.now();
+    markWaiting(turn);
     timer = setTimeout(checkReply, REPLY_CHECK_MS);
   }
 
@@ -3779,7 +3778,7 @@ function voiceChat(host) {
     const shown = described.map(({ shown }) => shown[0].toUpperCase() + shown.slice(1));
     ask('confirm', {
       title: SAY.askConfirmTitle,
-      details: shown.length ? shown : [SAY.askConfirmGeneric],
+      details: shown.length ? shown : [NEEDS_CONFIRMATION],
       description: SAY.askConfirmHint,
       danger: actions.some((action) => action.security_risk === 'HIGH'),
     });
@@ -3835,8 +3834,7 @@ function voiceChat(host) {
   // opens a new chat. Saving tags replaces them all, so the chat's own are
   // read first, to keep it pinned and its other tags.
   async function archiveChat() {
-    const current = turn;
-    const path = `/api/conversations/${current.id}`;
+    const path = `/api/conversations/${turn.id}`;
     const archiving = host.agentServer.request({ path }).then((conversation) =>
       host.agentServer.request({
         path,
@@ -3844,22 +3842,23 @@ function voiceChat(host) {
         body: { tags: { ...conversation?.tags, archived: 'true' } },
       }),
     );
-    if (!(await worked(current, archiving, SAY.notArchived))) return;
-    toNewChat();
-    speak([SAY.archived]);
+    return leaveChat(archiving, SAY.notArchived, SAY.archived);
   }
 
   // Deletes the conversation once you've said yes, as Extras' Alt+Delete
   // does, and opens a new chat.
   async function deleteChat() {
+    const path = `/api/conversations/${turn.id}`;
+    const deleting = host.agentServer.request({ path, method: 'DELETE' });
+    return leaveChat(deleting, SAY.notDeleted, SAY.deleted);
+  }
+
+  // Opens a new chat once the request on this one works.
+  async function leaveChat(request, failure, done) {
     const current = turn;
-    const deleting = host.agentServer.request({
-      path: `/api/conversations/${current.id}`,
-      method: 'DELETE',
-    });
-    if (!(await worked(current, deleting, SAY.notDeleted))) return;
+    if (!(await worked(current, request, failure))) return;
     toNewChat();
-    speak([SAY.deleted]);
+    speak([done]);
   }
 
   // Accepts or rejects the action the agent asked about, as Canvas's buttons
@@ -3911,10 +3910,7 @@ function voiceChat(host) {
     const answered =
       !!message && current.baseline !== undefined && message !== current.baseline;
     const running = ACTIVE_STATUSES.has(status);
-    if (answered && current.stage === 'dictated') {
-      current.stage = 'waiting';
-      current.waiting = Date.now();
-    }
+    if (answered && current.stage === 'dictated') markWaiting(current);
     if (
       current.stage === 'dictated' &&
       (current.lost || Date.now() - current.dictated >= DICTATED_TIMEOUT_MS)
@@ -4134,7 +4130,6 @@ function readAloudButtons() {
   // The text of the message being read, rather than its article, as Canvas
   // may draw the message again while it's read.
   let reading = null;
-  let listening = false;
 
   const isReading = (article) => reading !== null && textOf(article) === reading;
 
@@ -4182,24 +4177,21 @@ function readAloudButtons() {
     if (!document.querySelector(CANVAS_DIALOG)) stopSpeaking();
   }
 
-  function listen(next) {
-    if (next === listening) return;
-    listening = next;
-    if (next) window.addEventListener('keydown', onKeyDown, true);
-    else window.removeEventListener('keydown', onKeyDown, true);
-  }
-
   return {
     refresh() {
-      listen(settings.readAloud);
-      if (settings.readAloud) add();
-      else remove();
+      if (settings.readAloud) {
+        window.addEventListener('keydown', onKeyDown, true);
+        add();
+      } else {
+        window.removeEventListener('keydown', onKeyDown, true);
+        remove();
+      }
     },
     onDomChange() {
       if (settings.readAloud) add();
     },
     dispose() {
-      listen(false);
+      window.removeEventListener('keydown', onKeyDown, true);
       remove();
     },
   };

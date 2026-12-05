@@ -37,7 +37,6 @@ export function readAloudButtons() {
   // The text of the message being read, rather than its article, as Canvas
   // may draw the message again while it's read.
   let reading = null;
-  let listening = false;
 
   const isReading = (article) => reading !== null && textOf(article) === reading;
 
@@ -85,24 +84,21 @@ export function readAloudButtons() {
     if (!document.querySelector(CANVAS_DIALOG)) stopSpeaking();
   }
 
-  function listen(next) {
-    if (next === listening) return;
-    listening = next;
-    if (next) window.addEventListener('keydown', onKeyDown, true);
-    else window.removeEventListener('keydown', onKeyDown, true);
-  }
-
   return {
     refresh() {
-      listen(settings.readAloud);
-      if (settings.readAloud) add();
-      else remove();
+      if (settings.readAloud) {
+        window.addEventListener('keydown', onKeyDown, true);
+        add();
+      } else {
+        window.removeEventListener('keydown', onKeyDown, true);
+        remove();
+      }
     },
     onDomChange() {
       if (settings.readAloud) add();
     },
     dispose() {
-      listen(false);
+      window.removeEventListener('keydown', onKeyDown, true);
       remove();
     },
   };

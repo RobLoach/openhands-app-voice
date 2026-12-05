@@ -1,6 +1,8 @@
 // What this app reads from Canvas's page: the open conversation, its
 // language and base path, and the parts of Canvas it works with.
 
+import { readJson } from './storage.js';
+
 export const CONVERSATION_PATH = /\/conversations\/([0-9a-f-]{32,36})(?:\/|$)/i;
 
 // The Agent Server's ids drop the dashes Canvas's links may have, so ids are
@@ -61,10 +63,5 @@ export function sidebarConversations() {
 // instead of the browser's speech recognition when they have a URL.
 const VOICE_INPUT_KEY = 'openhands-transcription-endpoint';
 
-export function voiceInputServer() {
-  try {
-    return !!JSON.parse(localStorage.getItem(VOICE_INPUT_KEY))?.baseUrl?.trim();
-  } catch {
-    return false;
-  }
-}
+export const voiceInputServer = () =>
+  !!readJson(VOICE_INPUT_KEY, null)?.baseUrl?.trim?.();

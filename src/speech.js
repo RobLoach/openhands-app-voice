@@ -142,7 +142,7 @@ export function watchVoices(onFound) {
 // differently, and as a browser may not say so at all, voices named as
 // Microsoft's online ones, with network ids, or Google's but those with a
 // local id, as Android's on-device ones have, count as online too.
-export const isOnline = (voice) => {
+const isOnline = (voice) => {
   const name = voice.originalName ?? voice.name ?? '';
   const id = voice.voiceURI ?? '';
   return (
@@ -157,10 +157,10 @@ const onDevice = (voice) => !isOnline(voice);
 const usable = () => (settings.onDeviceOnly ? ranked.filter(onDevice) : ranked);
 const automatic = () => automatics[settings.onDeviceOnly ? 'onDevice' : 'all'];
 
-// The browser's own voice for one of Readium's, by its name there.
+// The browser's own voices, and its voice for one of Readium's, by its name there.
+const browserVoices = () => window.speechSynthesis?.getVoices?.() ?? [];
 const nameOf = (voice) => voice.originalName ?? voice.name;
-const browserVoice = (name) =>
-  (window.speechSynthesis?.getVoices?.() ?? []).find((voice) => voice.name === name) ?? null;
+const browserVoice = (name) => browserVoices().find((voice) => voice.name === name) ?? null;
 
 const regionName = (language) => {
   try {
@@ -235,7 +235,7 @@ export function unlistedVoice(name) {
 // Readium has picked one while Keep voice on this device is on: its default
 // if it's one.
 const onDeviceFallback = () =>
-  (window.speechSynthesis?.getVoices?.() ?? [])
+  browserVoices()
     .filter((voice) => onDevice(voice) && /^en\b/i.test(voice.lang.replace('_', '-')))
     .sort((a, b) => Number(b.default) - Number(a.default))[0] ?? null;
 
@@ -243,7 +243,7 @@ const onDeviceFallback = () =>
 // device is on, or else the one Readium picks. Without one, the browser chooses,
 // but to keep voice on this device, as it can't be trusted not to pick an
 // online one: then there's one from this device, or none at all.
-export function chosenVoice(name = settings.voice) {
+function chosenVoice(name = settings.voice) {
   const saved = name && browserVoice(name);
   return (
     (saved && (onDevice(saved) || !settings.onDeviceOnly) && saved) ||

@@ -7,8 +7,11 @@
 export const CHIME_MS = 350;
 let chimes = null;
 
+export const audioContextClass = () => window.AudioContext ?? window.webkitAudioContext;
+export const closeAudio = (context) => Promise.resolve(context?.close?.()).catch(() => {});
+
 export function playChime(volume = 1) {
-  const Context = window.AudioContext ?? window.webkitAudioContext;
+  const Context = audioContextClass();
   if (!Context) return;
   chimes ??= new Context();
   Promise.resolve(chimes.resume?.()).catch(() => {});
@@ -27,7 +30,7 @@ export function playChime(volume = 1) {
 }
 
 export function closeChimes() {
-  Promise.resolve(chimes?.close?.()).catch(() => {});
+  closeAudio(chimes);
   chimes = null;
 }
 

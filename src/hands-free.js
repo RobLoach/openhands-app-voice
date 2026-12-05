@@ -2,6 +2,7 @@
 // level on a second stream, as Canvas's own recognition gives no sign until
 // it's stopped. Talk over replies hears you start talking the same way.
 
+import { audioContextClass, closeAudio } from './audio.js';
 import { chosen } from './settings.js';
 
 // It listens to the mic's level every LEVEL_MS: once you've talked for
@@ -62,7 +63,7 @@ function watchMic(audio, onLevel) {
   let timer = 0;
 
   async function start() {
-    const Context = window.AudioContext ?? window.webkitAudioContext;
+    const Context = audioContextClass();
     if (!Context || !window.navigator.mediaDevices?.getUserMedia) return;
     try {
       stream = await window.navigator.mediaDevices.getUserMedia({ audio });
@@ -102,7 +103,7 @@ function watchMic(audio, onLevel) {
     clearTimeout(timer);
     for (const track of stream?.getTracks() ?? []) track.stop();
     stream = null;
-    Promise.resolve(context?.close?.()).catch(() => {});
+    closeAudio(context);
     context = null;
   }
 

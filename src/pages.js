@@ -165,8 +165,7 @@ function buildVoiceChoice(item, onChange) {
     sampleTimer = setTimeout(() => previewVoice(picked()), SAMPLE_DELAY_MS);
   });
 
-  const hint = el('p', HINT_CLASS, item.description);
-  hint.id = `${id}-hint`;
+  const hint = rowHint(item, id);
   const preview = textButton('voice-preview', 'Preview', () => previewVoice(picked()));
   // Without speech, there's nothing to pick or hear.
   const problem = speechProblem();
@@ -367,8 +366,12 @@ export function settingsPage(host, onChange) {
       let pair = null;
       for (const item of SWITCHES.filter((each) => each.group === group)) {
         const { row } = build(item);
-        // A paired one is hidden on its own, in its pair's cell.
-        let cell = row;
+        // Each in a cell, as Canvas's are, a wide one across both, but a
+        // paired one is hidden on its own, in its pair's cell.
+        const cell =
+          item.subgroup || !item.paired
+            ? el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row)
+            : row;
         if (item.subgroup) {
           if (!boxes.has(item.subgroup)) {
             const sub = subgroupBox(item.subgroup);
@@ -377,13 +380,10 @@ export function settingsPage(host, onChange) {
             rows.push(sub.box);
           }
           const sub = boxes.get(item.subgroup);
-          cell = el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row);
           sub.grid.append(cell);
           sub.cells.push(cell);
           pair = null;
         } else if (!item.paired) {
-          // Each in a cell, as Canvas's are, a wide one across both.
-          cell = el('div', item.wide ? 'min-w-0 xl:col-span-2' : 'min-w-0', row);
           rows.push(cell);
           pair = null;
         } else if (pair) {
