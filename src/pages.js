@@ -466,8 +466,9 @@ export function settingsPage(host, onChange) {
       if (settings.onDeviceOnly !== onDeviceOnly) render();
       else showDependents();
     },
+    // Also when another tab clears storage.
     onStorage(key) {
-      if (key === STORAGE_KEY) render();
+      if (key === STORAGE_KEY || key === null) render();
     },
     onDomChange() {
       if (layout) listOtherApps(host, layout);

@@ -2863,8 +2863,9 @@ function settingsPage(host, onChange) {
       if (settings.onDeviceOnly !== onDeviceOnly) render();
       else showDependents();
     },
+    // Also when another tab clears storage.
     onStorage(key) {
-      if (key === STORAGE_KEY) render();
+      if (key === STORAGE_KEY || key === null) render();
     },
     onDomChange() {
       if (layout) listOtherApps(host, layout);
@@ -4212,7 +4213,8 @@ function keyboardShortcut() {
 // extension.js.
 //
 // Each feature is an object with any of refresh() (settings changed),
-// onDomChange(), onStorage(key) and dispose(), which activate() calls.
+// onDomChange(), onStorage(key), whose key is null when storage is cleared,
+// and dispose(), which activate() calls.
 
 // The running copy's dispose, on the page's window. Canvas disposes an app
 // before activating it again; should a copy still be running anyway, the new
@@ -4233,53 +4235,34 @@ function activate(host) {
     saveSettings(next);
     each('refresh');
   });
-  // Before anything starts, as Canvas throws for a page its copy of the
-  // manifest doesn't declare.
-  const unregisterSettings = host.registerPage(SETTINGS_PAGE, settingsView.mount);
-  const unwatchVoices = watchVoices(() => settingsView.voicesFound());
-  const features = [
-    watchCustomizeMenu(host),
-    sidebarLinks(host.extension.name),
-    settingsView,
-    voiceChat(host),
-    readAloudButtons(),
-    keyboardShortcut(),
-    onDeviceRecognition(),
-    watchCanvas(),
-    // Readium finds the voices ahead of time, so reading starts at once, and
-    // any the browser finds later, which the settings page then lists.
-    {
-      refresh() {
-        if (settings.autoSend || settings.readReplies || settings.readAloud) loadVoices();
-      },
-      dispose() {
-        unwatchVoices();
-        restoreVoicesHandler();
-      },
-    },
-  ];
+  let unregisterSettings = null;
+  let observer = null;
+  const features = [];
+  // One feature failing doesn't stop the others, and is reported.
   function each(method, ...args) {
-    for (const feature of features) feature[method]?.(...args);
+    for (const feature of features) {
+      try {
+        feature[method]?.(...args);
+      } catch (error) {
+        console.error(error);
+      }
+    }
   }
-  // Settings changed in another tab apply here too.
+  // Settings changed in another tab apply here too, as does clearing its
+  // storage, whose key is then null.
   const onStorage = ({ key }) => {
-    if (key === STORAGE_KEY) loadSettings();
+    const changed = key === STORAGE_KEY || key === null;
+    if (changed) loadSettings();
     each('onStorage', key);
-    if (key === STORAGE_KEY) each('refresh');
+    if (changed) each('refresh');
   };
-  window.addEventListener('storage', onStorage);
-  each('refresh');
-  // Canvas re-renders the chat as a run's events stream in, which may bring a
-  // new mic or new messages.
-  const observer = new MutationObserver(() => each('onDomChange'));
-  observer.observe(document.body, { childList: true, subtree: true });
   // Each feature cleans up even if one before it fails, whose error is then
   // passed on for Canvas to report.
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     if (window[INSTANCE] === dispose) delete window[INSTANCE];
-    observer.disconnect();
+    observer?.disconnect();
     unregisterSettings?.();
     window.removeEventListener('storage', onStorage);
     let failure = null;
@@ -4292,6 +4275,52 @@ function activate(host) {
     }
     if (failure) throw failure;
   };
+  // Should starting fail, what started stops, and Canvas reports why.
+  try {
+    // Before anything starts, as Canvas throws for a page its copy of the
+    // manifest doesn't declare.
+    unregisterSettings = host.registerPage(SETTINGS_PAGE, settingsView.mount);
+    // Each feature is kept as it starts, so a later one failing stops it.
+    for (const start of [
+      () => watchCustomizeMenu(host),
+      () => sidebarLinks(host.extension.name),
+      () => settingsView,
+      () => voiceChat(host),
+      readAloudButtons,
+      keyboardShortcut,
+      onDeviceRecognition,
+      watchCanvas,
+      // Readium finds the voices ahead of time, so reading starts at once,
+      // and any the browser finds later, which the settings page then lists.
+      () => {
+        const unwatchVoices = watchVoices(() => settingsView.voicesFound());
+        return {
+          refresh() {
+            if (settings.autoSend || settings.readReplies || settings.readAloud) loadVoices();
+          },
+          dispose() {
+            unwatchVoices();
+            restoreVoicesHandler();
+          },
+        };
+      },
+    ]) {
+      features.push(start());
+    }
+    window.addEventListener('storage', onStorage);
+    each('refresh');
+    // Canvas re-renders the chat as a run's events stream in, which may bring
+    // a new mic or new messages.
+    observer = new MutationObserver(() => each('onDomChange'));
+    observer.observe(document.body, { childList: true, subtree: true });
+  } catch (error) {
+    try {
+      dispose();
+    } catch {
+      // The error starting is the one to report.
+    }
+    throw error;
+  }
   window[INSTANCE] = dispose;
   return dispose;
 }

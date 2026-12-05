@@ -305,6 +305,20 @@ test('shows settings changed in another tab', async (t) => {
   assert.equal(switchFor(page, 'autoSend').checked, true);
 });
 
+test('goes back to the defaults when another tab clears storage', async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL, settings: { autoSend: true, readReplies: true } });
+  await openSettings(page);
+  assert.equal(switchFor(page, 'autoSend').checked, true);
+
+  page.window.localStorage.clear();
+  page.window.dispatchEvent(new page.window.StorageEvent('storage', { key: null }));
+  await flush();
+
+  assert.equal(switchFor(page, 'autoSend').checked, false);
+  assert.equal(switchFor(page, 'readReplies').checked, false);
+  assert.equal(switchFor(page, 'listenAgain').checked, true);
+});
+
 test('leaves Alt+V alone while the Keyboard shortcut is off', async (t) => {
   const page = setupPage(t, {
     url: 'https://canvas.test/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',

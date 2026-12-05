@@ -82,3 +82,29 @@ test('gives Canvas time to draw the page before looking', async (t) => {
 
   assert.equal(warning(page), undefined);
 });
+
+test('still looks when another feature fails, as Read aloud does in a browser without :scope', async (t) => {
+  const errors = t.mock.method(console, 'error', () => {});
+  const page = setupPage(t, {
+    url: 'https://canvas.test/apps',
+    body: '<article data-testid="agent-message"><div class="absolute"></div><p>Done</p></article>',
+    settings: { readAloud: true },
+  });
+  const { querySelector } = page.window.Element.prototype;
+  page.window.Element.prototype.querySelector = function (selector) {
+    if (selector.includes(':scope')) {
+      throw new page.window.DOMException(`'${selector}' is not a valid selector`, 'SyntaxError');
+    }
+    return querySelector.call(this, selector);
+  };
+  const host = fakeHost();
+  await activateExtension(page, host);
+  page.navigate(`/conversations/${A}`);
+  page.mutate();
+  await flush();
+  await page.wait(3000);
+  await mountPage(page, host, 'settings');
+
+  assert.match(warning(page), /find its message box and send button/);
+  assert.ok(errors.mock.callCount() >= 2);
+});
