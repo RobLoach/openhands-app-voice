@@ -3047,8 +3047,17 @@ const SECONDARY_CLASS = 'border border-border bg-base-secondary text-contrast ho
 const PRIMARY_CLASS = 'bg-primary text-[var(--oh-accent-foreground)] hover:opacity-80';
 const DANGER_CLASS = 'bg-feedback-error text-contrast-foreground hover:bg-feedback-error/90';
 
-// The keys that move between its buttons: with two, each goes to the other.
-const MOVES = ['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+// The keys that move between its buttons, back or forward, going round;
+// Tab goes back with Shift.
+const BACK = ['ArrowLeft', 'ArrowUp'];
+const FORWARD = ['ArrowRight', 'ArrowDown'];
+
+// Which way a key moves: -1 back, 1 forward, or 0 if it doesn't.
+function step(event) {
+  if (event.key === 'Tab') return event.shiftKey ? -1 : 1;
+  if (BACK.includes(event.key)) return -1;
+  return FORWARD.includes(event.key) ? 1 : 0;
+}
 
 // The open dialog's close().
 let closeOpen = null;
@@ -3069,8 +3078,8 @@ function button(testid, text, look, onClick) {
 // round its buttons; Enter and Space press one as usual. It calls
 // onAnswer(true) or (false) for the buttons, or (null) for Esc or a click
 // outside it, once, and goes; returns a close() that takes it away without
-// an answer. Focus goes back to where it was as it closes. There's one at a
-// time.
+// an answer. Focus goes back to where it was as it closes. The page behind
+// it is inert while it's open. There's one at a time.
 function confirmDialog({
   title,
   details = [],
@@ -3088,6 +3097,7 @@ function confirmDialog({
     open = false;
     if (closeOpen === close) closeOpen = null;
     window.removeEventListener('keydown', onKeyDown, true);
+    for (const element of madeInert) element.removeAttribute('inert');
     const hadFocus = root.contains(document.activeElement);
     root.remove();
     if (hadFocus && before?.isConnected) before.focus?.();
@@ -3138,15 +3148,22 @@ function confirmDialog({
 
   function onKeyDown(event) {
     event.stopImmediatePropagation();
+    const by = step(event);
     if (event.key === 'Escape') {
       event.preventDefault();
       answer(null);
-    } else if (MOVES.includes(event.key)) {
+    } else if (by) {
       event.preventDefault();
-      buttons[(buttons.indexOf(document.activeElement) + 1) % buttons.length].focus();
+      const at = buttons.indexOf(document.activeElement);
+      const to = at === -1 ? (by > 0 ? 0 : buttons.length - 1) : (at + by + buttons.length) % buttons.length;
+      buttons[to].focus();
     }
   }
   window.addEventListener('keydown', onKeyDown, true);
+  // Makes the rest of the page inert, leaving what already was for close()
+  // to leave as it was.
+  const madeInert = [...document.body.children].filter((element) => !element.hasAttribute('inert'));
+  for (const element of madeInert) element.setAttribute('inert', '');
   document.body.append(root);
   buttons.at(-1).focus();
   closeOpen = close;
@@ -4157,8 +4174,10 @@ function readAloudButtons() {
     for (const button of buttons()) button.remove();
   }
 
+  // Esc in a dialog only closes the dialog.
   function onKeyDown(event) {
-    if (reading !== null && event.key === 'Escape') stopSpeaking();
+    if (reading === null || event.key !== 'Escape') return;
+    if (!document.querySelector(CANVAS_DIALOG)) stopSpeaking();
   }
 
   function listen(next) {

@@ -3,7 +3,7 @@
 // Anything else read aloud, such as a reply read after you speak, stops it too.
 
 import { el, OWN_ATTR } from './dom.js';
-import { AGENT_MESSAGE, MESSAGE_ACTIONS } from './canvas.js';
+import { AGENT_MESSAGE, CANVAS_DIALOG, MESSAGE_ACTIONS } from './canvas.js';
 import { settings } from './settings.js';
 import { messageSentences } from './sentences.js';
 import { read, stopSpeaking } from './speech.js';
@@ -79,8 +79,10 @@ export function readAloudButtons() {
     for (const button of buttons()) button.remove();
   }
 
+  // Esc in a dialog only closes the dialog.
   function onKeyDown(event) {
-    if (reading !== null && event.key === 'Escape') stopSpeaking();
+    if (reading === null || event.key !== 'Escape') return;
+    if (!document.querySelector(CANVAS_DIALOG)) stopSpeaking();
   }
 
   function listen(next) {

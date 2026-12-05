@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { A, B, activateExtension, flush, openSettings, setupPage, start } from './helpers.js';
+import { confirmDialog } from '../src/dialog.js';
 
 // Canvas's message box with its mic, which toggles as Canvas's does, and its
 // send button, which sends your message and starts a run.
@@ -1548,6 +1549,25 @@ test('Esc stops a Read aloud button', async (t) => {
   button.click();
   page.window.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'Escape' }));
 
+  assert.equal(page.window.speechSynthesis.queue.length, 0);
+  assertPlaying(button, false);
+});
+
+test('Esc in a dialog closes it without stopping a Read aloud button', async (t) => {
+  const { page } = await voiceChat(t, { readAloud: true });
+  const button = readAloud(page);
+  button.click();
+  const answers = [];
+  confirmDialog({ title: 'Sure?', description: '', confirm: 'Yes', cancel: 'No', onAnswer: (choice) => answers.push(choice) });
+  press(page, 'Escape');
+
+  assert.deepEqual(answers, [null]);
+  assert.equal(dialog(page), null);
+  assert.notEqual(page.window.speechSynthesis.queue.length, 0);
+  assertPlaying(button, true);
+
+  // With the dialog gone, Esc stops it again.
+  press(page, 'Escape');
   assert.equal(page.window.speechSynthesis.queue.length, 0);
   assertPlaying(button, false);
 });
