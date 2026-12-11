@@ -153,6 +153,31 @@ test("says the server can't be reached on the settings page", async (t) => {
   ]);
 });
 
+test('says on the settings page when the server turns the API key down', async (t) => {
+  const page = await settingsPage(t, SERVER, (page) => {
+    page.server.status = 401;
+  });
+
+  const status = testid(page, 'voice-speechServer-status');
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, "The speech server answered 401, so your browser's voices read aloud instead.");
+});
+
+test("keeps the server's voices when it fails to list them again", async (t) => {
+  const { page, host } = await start(t, { path: '/extensions/openhands-app-voice/settings', settings: SERVER });
+  const { container, unmount } = await mountPage(page, host, 'settings');
+  unmount();
+  container.remove();
+  page.server.status = 500;
+  await mountPage(page, host, 'settings');
+
+  assert.equal(page.server.requests.at(-1).url, 'http://tts.test:8880/v1/audio/voices');
+  assert.deepEqual(choices(page, 'serverVoice').slice(1), [
+    ['af_heart', ''],
+    ['bf_emma', ''],
+  ]);
+});
+
 const readAloud = (page) => page.document.querySelector('[data-voice-read-aloud]');
 const speechRequests = (page) => page.server.requests.filter(({ method }) => method === 'POST');
 
@@ -177,6 +202,24 @@ test("falls back to the browser's voices when the server takes too long", async 
   assert.deepEqual(page.utterances, ['All tests pass.']);
   await page.finishSpeaking();
   assert.equal(readAloud(page).getAttribute('aria-pressed'), 'false');
+});
+
+test("reads with the browser's voices once the server's voices take too long, without asking it to read", async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER },
+    before: (page) => {
+      page.voices = ON_DEVICE;
+      page.server.hold = true;
+    },
+  });
+  await page.setVoices(ON_DEVICE);
+  readAloud(page).click();
+  await page.wait(12000);
+
+  assert.deepEqual(speechRequests(page), []);
+  assert.deepEqual(page.utterances, ['All tests pass.']);
 });
 
 test('stopping while a sentence is fetched aborts it, and nothing plays after', async (t) => {

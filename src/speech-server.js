@@ -115,26 +115,32 @@ const voiceNames = (body) =>
 
 // Asks the server for its voices, once per address, or again with force,
 // e.g. as the settings page opens. A failure isn't kept, so it's asked again
-// next time; one without the list, which answers 404, has none. Only one
-// that can't be reached means the browser's voices read instead.
+// next time, and the voices it last listed stay; one without the list, which
+// answers 404, has none. One that can't be reached, or turns the key down,
+// means the browser's voices read instead, and resolves with why. Only the
+// latest ask counts, e.g. over one before a new key.
 export function loadServerVoices({ force = false } = {}) {
   if (!usingServer()) return Promise.resolve();
   const address = settings.speechServer;
   if (!force && (voicesFor === address || loading?.address === address)) return loading?.promise ?? Promise.resolve();
+  const latest = () => loading?.promise === promise;
   const promise = request('voices', { parse: (response) => response.json() })
     .then(
       (body) => {
+        if (!latest()) return;
         voices = voiceNames(body);
         voicesFor = address;
         setProblem(null);
       },
       (error) => {
-        voices = [];
+        if (!latest()) return;
         if (error.status === 404) {
+          voices = [];
           voicesFor = address;
           setProblem(null);
-        } else if (!error.status) {
+        } else if (!error.status || error.status === 401 || error.status === 403) {
           failed(error);
+          return error;
         }
       },
     )
@@ -241,8 +247,12 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
     };
     source.start();
   };
-  listed.then(() => {
-    if (!stopped) play(0);
+  // A server whose voices couldn't be had won't read either, so the browser
+  // reads at once, rather than after it's asked for the first sentence too.
+  listed.then((error) => {
+    if (stopped) return;
+    if (error) onFailed(sentences);
+    else play(0);
   });
   return () => {
     stopped = true;
