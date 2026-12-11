@@ -47,6 +47,46 @@ export function setupPage(
     tones: [],
     // Screen wake locks held.
     wakeLocks: 0,
+    // A speech server with OpenAI's API, its voices as it lists them, the
+    // requests it's had, whether it's down, the sentences it fails, whether
+    // it holds answers until release() or for good, and the sentences it's
+    // read and played, with what they were asked for in and at what volume.
+    // audioBlocked is a browser that won't let its audio play.
+    server: {
+      voices: { voices: ['af_heart', 'bf_emma'] },
+      requests: [],
+      down: false,
+      status: 200,
+      failing: [],
+      hold: false,
+      held: [],
+      release() {
+        for (const answer of page.server.held.splice(0)) answer();
+      },
+    },
+    played: [],
+    playing: null,
+    audioBlocked: false,
+  };
+
+  window.fetch = async (url, init = {}) => {
+    const { signal } = init;
+    page.server.requests.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {}, signal });
+    if (page.server.hold) {
+      await new Promise((resolve, reject) => {
+        page.server.held.push(resolve);
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    }
+    if (page.server.down) throw new TypeError('Failed to fetch');
+    const failing = init.body && page.server.failing.includes(JSON.parse(init.body).input);
+    const status = failing ? 500 : page.server.status;
+    return {
+      ok: status < 400,
+      status,
+      json: async () => page.server.voices,
+      arrayBuffer: async () => JSON.parse(init.body),
+    };
   };
 
   Object.defineProperty(window.document, 'hidden', { get: () => page.hidden });
@@ -57,7 +97,12 @@ export function setupPage(
   window.AudioContext = class {
     currentTime = 0;
     destination = {};
-    resume() {}
+    get state() {
+      return page.audioBlocked ? 'suspended' : 'running';
+    }
+    resume() {
+      return Promise.resolve();
+    }
     close() {
       return Promise.resolve();
     }
@@ -89,6 +134,30 @@ export function setupPage(
     }
     createMediaStreamSource() {
       return { connect: (node) => node };
+    }
+    // The speech server's audio, which the fake server's answers stand for.
+    async decodeAudioData(data) {
+      return data;
+    }
+    createBufferSource() {
+      const source = {
+        buffer: null,
+        onended: null,
+        connect(gainNode) {
+          source.gainNode = gainNode;
+          return gainNode;
+        },
+        start() {
+          page.played.push({ ...source.buffer, volume: source.gainNode.gain.value });
+          page.playing = source;
+        },
+        // Browsers say it ended later, not as it's stopped.
+        stop() {
+          if (page.playing === source) page.playing = null;
+          setImmediate(() => source.onended?.());
+        },
+      };
+      return source;
     }
   };
 
@@ -197,6 +266,13 @@ export function setupPage(
       page.voices = voices;
       window.speechSynthesis.onvoiceschanged?.();
       window.dispatchEvent(new window.Event('speech-voiceschanged'));
+      await flush();
+    },
+    // The speech server's sentence playing ends.
+    async finishPlaying() {
+      const source = page.playing;
+      page.playing = null;
+      source?.onended?.();
       await flush();
     },
     async finishSpeaking() {

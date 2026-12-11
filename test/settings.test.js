@@ -109,7 +109,7 @@ test('lists Voice input, then Voice output, each with its settings in order', as
         ...COMMAND_KEYS,
       ],
     ],
-    ['Voice output', ['onDeviceOnly', 'readReplies', 'talkOver', 'readAloud', 'voice', 'readingSpeed', 'volume']],
+    ['Voice output', ['onDeviceOnly', 'readReplies', 'talkOver', 'readAloud', 'readWith', 'voice', 'readingSpeed', 'volume']],
   ]);
   // Two to a row on wide screens, a wide one with a row to itself.
   const cell = (key) => page.document.getElementById(`voice-${key}-hint`).closest('section > .grid > div');

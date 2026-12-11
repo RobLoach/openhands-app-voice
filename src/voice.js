@@ -4,7 +4,7 @@
 // stop the mic once you stop talking.
 
 import { describeAction, pendingActions } from './actions.js';
-import { CHIME_MS, closeChimes, playChime, speechProblem } from './audio.js';
+import { CHIME_MS, closeChimes, playChime } from './audio.js';
 import {
   canvasBase,
   COMPOSER,
@@ -19,7 +19,7 @@ import { answerFor, commandFor } from './commands.js';
 import { confirmDialog } from './dialog.js';
 import { silenceDetector, speechDetector } from './hands-free.js';
 import { spokenSentences } from './sentences.js';
-import { settings } from './settings.js';
+import { readingProblem, settings } from './settings.js';
 import { read, stopSpeaking, volume } from './speech.js';
 
 // A run's statuses while it goes.
@@ -597,7 +597,7 @@ export function voiceChat(host) {
   // ends the turn. Reading something else, such as with a Read aloud button,
   // ends the turn.
   function speak(sentences, next = end) {
-    if (!sentences.length || speechProblem()) {
+    if (!sentences.length || readingProblem()) {
       next();
       return;
     }
@@ -658,7 +658,7 @@ export function voiceChat(host) {
   // this device is on.
   function onPointerDown(event) {
     if (unlocked || !chatting() || !event.target?.closest?.(MIC)) return;
-    if (speechProblem()) return;
+    if (readingProblem()) return;
     unlocked = true;
     read(['']);
   }
