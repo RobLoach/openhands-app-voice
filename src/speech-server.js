@@ -2,6 +2,7 @@
 // as Kokoro-FastAPI: its voices from GET /v1/audio/voices, and each sentence
 // from POST /v1/audio/speech, played in turn through an AudioContext.
 
+import { MAX_SENTENCE } from './sentences.js';
 import { settings, usingServer } from './settings.js';
 
 // How long the server may take over a sentence, or its voices, before it's
@@ -170,97 +171,131 @@ export function closeServerAudio() {
   context = null;
 }
 
-// Plays the sentences in the voice, speed and volume given, fetching each
-// one while the one before plays. onDone runs once the last has played;
-// onFailed with the sentences not yet played, if the server fails first.
-// Returns what stops it.
+// How many sentences may be asked for ahead of the one being heard, so the
+// server isn't left idle while a short one plays before a long one, yet
+// isn't asked for much that's never heard once reading stops.
+const AHEAD = 2;
+
+// Pieces shorter than this are read along with the next, e.g. a table's
+// cells, as each one the server reads takes a request of its own and pauses
+// either side, though not past what a sentence may be. The first is left as
+// it is, so reading starts sooner.
+const SHORT_PIECE = 40;
+function joinShort(sentences) {
+  const pieces = sentences.slice(0, 1);
+  for (const sentence of sentences.slice(1)) {
+    const last = pieces.at(-1);
+    if (pieces.length > 1 && last.length < SHORT_PIECE && last.length + sentence.length < MAX_SENTENCE) {
+      pieces[pieces.length - 1] = `${last}${/[.!?:;,]$/.test(last) ? '' : '.'} ${sentence}`;
+    } else {
+      pieces.push(sentence);
+    }
+  }
+  return pieces;
+}
+
+// Plays the sentences in the voice, speed and volume given, asking for each
+// once the one before is answered, up to AHEAD ahead of the one being heard,
+// and queueing it to start as the one before ends, by the audio's own clock,
+// so a busy page doesn't leave gaps. onDone runs once the last has played;
+// onFailed with the sentences not yet played, once those queued have, if
+// the server fails first. Returns what stops it.
 export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
   const audio = wakeServerAudio();
-  let stopped = false;
-  let source = null;
   if (!audio) {
     onFailed(sentences);
     return () => {};
   }
+  const pieces = joinShort(sentences);
+  let stopped = false;
   // Aborts what's still being fetched once it's stopped.
   const controller = new AbortController();
-  // Automatic reads with the server's first voice, so its list is asked for
-  // again if it failed.
-  const listed = name || settings.serverVoice ? Promise.resolve() : loadServerVoices();
-  const fetched = new Map();
-  const fetchSentence = (index) => {
-    if (!fetched.has(index)) {
-      const body = {
-        model: 'tts-1',
-        input: sentences[index],
-        voice: voiceFor(name),
-        speed: rate,
-        response_format: 'mp3',
-      };
-      fetched.set(
-        index,
-        request('speech', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-          parse: (response) => response.arrayBuffer(),
-        }).then((data) => audio.decodeAudioData(data)),
-      );
-      // Unplayed ones don't fail on their own.
-      fetched.get(index).catch(() => {});
-    }
-    return fetched.get(index);
+  const gain = audio.createGain();
+  gain.gain.value = volume;
+  gain.connect(audio.destination);
+  // The pieces queued, how many have played, and when the last queued ends.
+  // Each is let go of once it's played.
+  const sources = new Set();
+  let played = 0;
+  let endsAt = 0;
+  let onEnded = () => {};
+  const nextEnded = () => new Promise((resolve) => (onEnded = resolve));
+
+  const fetchPiece = (input) =>
+    request('speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'tts-1', input, voice: voiceFor(name), speed: rate, response_format: 'mp3' }),
+      signal: controller.signal,
+      parse: (response) => response.arrayBuffer(),
+    }).then((data) => audio.decodeAudioData(data));
+
+  // A context the browser won't let play would never end a sentence.
+  const playable = async () => {
+    if (audio.state === 'running') return;
+    await Promise.race([
+      Promise.resolve(audio.resume?.()).catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, RESUME_TIMEOUT_MS)),
+    ]);
+    if (audio.state !== 'running') throw new Error("Your browser didn't let the speech server play");
   };
-  const play = async (index) => {
-    if (index >= sentences.length) {
-      onDone();
-      return;
-    }
-    let buffer;
-    try {
-      buffer = await fetchSentence(index);
-      // A context the browser won't let play would never end a sentence.
-      if (!stopped && audio.state !== 'running') {
-        await Promise.race([
-          Promise.resolve(audio.resume?.()).catch(() => {}),
-          new Promise((resolve) => setTimeout(resolve, RESUME_TIMEOUT_MS)),
-        ]);
-        if (audio.state !== 'running') throw new Error("Your browser didn't let the speech server play");
-      }
-    } catch (error) {
-      if (stopped) return;
-      failed(error);
-      onFailed(sentences.slice(index));
-      return;
-    }
-    if (stopped) return;
-    setProblem(null);
-    if (index + 1 < sentences.length) fetchSentence(index + 1);
-    source = audio.createBufferSource();
+
+  const queue = (buffer, index) => {
+    const source = audio.createBufferSource();
     source.buffer = buffer;
-    const gain = audio.createGain();
-    gain.gain.value = volume;
-    source.connect(gain).connect(audio.destination);
+    source.connect(gain);
     source.onended = () => {
-      if (!stopped) play(index + 1);
+      sources.delete(source);
+      played = index + 1;
+      onEnded();
+      if (!stopped && played === pieces.length) onDone();
     };
-    source.start();
+    const start = Math.max(endsAt, audio.currentTime);
+    endsAt = start + buffer.duration;
+    sources.add(source);
+    source.start(start);
   };
-  // A server whose voices couldn't be had won't read either, so the browser
-  // reads at once, rather than after it's asked for the first sentence too.
+
+  const run = async () => {
+    for (let index = 0; index < pieces.length; index++) {
+      while (!stopped && index > played + AHEAD) await nextEnded();
+      try {
+        if (stopped) return;
+        const buffer = await fetchPiece(pieces[index]);
+        await playable();
+        if (stopped) return;
+        setProblem(null);
+        queue(buffer, index);
+      } catch (error) {
+        if (stopped) return;
+        failed(error);
+        while (!stopped && played < index) await nextEnded();
+        if (!stopped) onFailed(pieces.slice(index));
+        return;
+      }
+    }
+  };
+
+  // Automatic reads with the server's first voice, so its list is asked for
+  // again if it failed. A server whose voices couldn't be had won't read
+  // either, so the browser reads at once, rather than after it's asked for
+  // the first sentence too.
+  const listed = name || settings.serverVoice ? Promise.resolve() : loadServerVoices();
   listed.then((error) => {
     if (stopped) return;
     if (error) onFailed(sentences);
-    else play(0);
+    else run();
   });
   return () => {
     stopped = true;
     controller.abort();
-    try {
-      source?.stop();
-    } catch {
-      // It had ended.
+    onEnded();
+    for (const source of sources) {
+      try {
+        source.stop();
+      } catch {
+        // It had ended.
+      }
     }
   };
 }

@@ -222,6 +222,50 @@ test("reads with the browser's voices once the server's voices take too long, wi
   assert.deepEqual(page.utterances, ['All tests pass.']);
 });
 
+const article = (html) => `
+  <article data-testid="agent-message">
+    <div class="absolute hidden"></div>
+    <div>${html}</div>
+  </article>`;
+
+test('asks the server for up to two sentences ahead of the one heard, and stopping stops them all', async (t) => {
+  const long = (n) => `This is sentence number ${n}, long enough to be read on its own.`;
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: article([1, 2, 3, 4, 5].map((n) => `<p>${long(n)}</p>`).join('')),
+    settings: { readAloud: true, ...SERVER },
+  });
+  readAloud(page).click();
+  await flush();
+  assert.deepEqual(page.played.map(({ input }) => input), [long(1), long(2), long(3)]);
+  assert.deepEqual(page.starts, [0, 1, 2]);
+
+  await page.finishPlaying();
+  assert.equal(speechRequests(page).length, 4);
+  assert.equal(page.queued.length, 3);
+
+  readAloud(page).click();
+  await flush();
+  assert.deepEqual(page.queued, []);
+  assert.equal(speechRequests(page).length, 4);
+  assert.equal(readAloud(page).getAttribute('aria-pressed'), 'false');
+});
+
+test('reads short pieces along with the next, after the first', async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: article('<p>Done.</p><ul><li>Tests pass</li><li>Lint passes</li><li>Build works</li></ul>'),
+    settings: { readAloud: true, ...SERVER },
+  });
+  readAloud(page).click();
+  await flush();
+
+  assert.deepEqual(page.played.map(({ input }) => input), [
+    'Done.',
+    'Tests pass. Lint passes. Build works',
+  ]);
+});
+
 test('stopping while a sentence is fetched aborts it, and nothing plays after', async (t) => {
   const { page } = await start(t, {
     path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',

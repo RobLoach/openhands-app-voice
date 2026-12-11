@@ -65,6 +65,8 @@ export function setupPage(
       },
     },
     played: [],
+    starts: [],
+    queued: [],
     playing: null,
     audioBlocked: false,
   };
@@ -136,9 +138,11 @@ export function setupPage(
       return { connect: (node) => node };
     }
     // The speech server's audio, which the fake server's answers stand for.
+    // Each a second long.
     async decodeAudioData(data) {
-      return data;
+      return Object.defineProperty({ ...data }, 'duration', { value: 1 });
     }
+    // Sources queued play in turn, the first of them playing.
     createBufferSource() {
       const source = {
         buffer: null,
@@ -147,13 +151,16 @@ export function setupPage(
           source.gainNode = gainNode;
           return gainNode;
         },
-        start() {
+        start(when) {
           page.played.push({ ...source.buffer, volume: source.gainNode.gain.value });
-          page.playing = source;
+          page.starts.push(when);
+          page.queued.push(source);
+          page.playing = page.queued[0];
         },
         // Browsers say it ended later, not as it's stopped.
         stop() {
-          if (page.playing === source) page.playing = null;
+          page.queued = page.queued.filter((each) => each !== source);
+          page.playing = page.queued[0] ?? null;
           setImmediate(() => source.onended?.());
         },
       };
@@ -270,8 +277,8 @@ export function setupPage(
     },
     // The speech server's sentence playing ends.
     async finishPlaying() {
-      const source = page.playing;
-      page.playing = null;
+      const source = page.queued.shift();
+      page.playing = page.queued[0] ?? null;
       source?.onended?.();
       await flush();
     },

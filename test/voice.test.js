@@ -1896,12 +1896,13 @@ test('reads replies through the speech server, at the chosen speed and volume, t
     response_format: 'mp3',
     volume: 0.5,
   });
-  assert.deepEqual(page.played, [sentence('Done.')]);
+  // Each is queued to start as the one before ends.
+  assert.deepEqual(page.played, [sentence('Done.'), sentence('All tests pass.')]);
+  assert.deepEqual(page.starts, [0, 1]);
   const speech = page.server.requests.filter(({ method }) => method === 'POST');
   assert.ok(speech.every(({ url }) => url === 'http://tts.test:8880/v1/audio/speech'));
 
   await page.finishPlaying();
-  assert.deepEqual(page.played, [sentence('Done.'), sentence('All tests pass.')]);
   assert.equal(listening(page), false);
   await page.finishPlaying();
   assert.equal(listening(page), true);
@@ -1939,7 +1940,7 @@ test("reads replies with the server in browsers that can't read aloud, then list
   delete page.window.speechSynthesis;
   await say(page, 'Run the tests');
   await reply(page, host);
-  assert.deepEqual(page.played.map(({ input }) => input), ['Done.']);
+  assert.deepEqual(page.played.map(({ input }) => input), ['Done.', 'All tests pass.']);
   await page.finishPlaying();
   await page.finishPlaying();
   assert.equal(listening(page), true);

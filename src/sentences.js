@@ -9,7 +9,7 @@ import { plainText, speakableLinks } from './markdown.js';
 const MAX_SPOKEN = 1500;
 
 // Sentences longer than this are read in pieces, for the same reason.
-const MAX_SENTENCE = 200;
+export const MAX_SENTENCE = 200;
 
 // A long sentence in pieces, broken at its last comma or semicolon that
 // leaves a piece at least half as long, else at a space.
