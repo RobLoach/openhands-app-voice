@@ -201,6 +201,7 @@ export function wakeServerAudio() {
 export function closeServerAudio() {
   Promise.resolve(context?.close?.()).catch(() => {});
   context = null;
+  kept.clear();
 }
 
 // How many sentences may be asked for ahead of the one being heard, so the
@@ -210,11 +211,18 @@ const AHEAD = 2;
 
 // Pieces shorter than this are read along with the next, e.g. a table's
 // cells, as each one the server reads takes a request of its own and pauses
-// either side, though not past what a sentence may be. The first is left as
-// it is, so reading starts sooner.
+// either side, though not past what a sentence may be. A long first one is
+// split at its first comma or semicolon past that, so reading starts sooner,
+// as the server reads a short piece sooner.
 const SHORT_PIECE = 40;
+function splitFirst(sentence) {
+  const pause = sentence.slice(SHORT_PIECE).search(/[,;] /);
+  if (sentence.length < 2 * SHORT_PIECE || pause < 0) return [sentence];
+  const end = SHORT_PIECE + pause + 1;
+  return [sentence.slice(0, end), sentence.slice(end).trim()];
+}
 function joinShort(sentences) {
-  const pieces = sentences.slice(0, 1);
+  const pieces = splitFirst(sentences[0] ?? '');
   for (const sentence of sentences.slice(1)) {
     const last = pieces.at(-1);
     if (pieces.length > 1 && last.length < SHORT_PIECE && last.length + sentence.length < MAX_SENTENCE) {
@@ -226,12 +234,63 @@ function joinShort(sentences) {
   return pieces;
 }
 
+// The audio as it comes, as OpenAI's pcm: 16-bit samples at 24kHz, in one
+// channel, which Kokoro-FastAPI sends as it reads, without its audio being
+// made into, then back from, MP3. Each part's at least a quarter of a second,
+// or what's left, so there aren't many tiny ones.
+const SAMPLE_RATE = 24000;
+const MIN_PART_BYTES = SAMPLE_RATE / 2;
+function toBuffer(audio, bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const buffer = audio.createBuffer(1, bytes.byteLength / 2, SAMPLE_RATE);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < channel.length; i++) channel[i] = view.getInt16(i * 2, true) / 32768;
+  return buffer;
+}
+async function streamAudio(response, audio, onAudio) {
+  const reader = response.body.getReader();
+  let held = new Uint8Array(0);
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (value?.length) {
+      const joined = new Uint8Array(held.length + value.length);
+      joined.set(held);
+      joined.set(value, held.length);
+      held = joined;
+    }
+    // A sample may be split between what comes.
+    const whole = held.length - (held.length % 2);
+    if (whole && (done || whole >= MIN_PART_BYTES)) {
+      await onAudio(toBuffer(audio, held.subarray(0, whole)));
+      held = held.slice(whole);
+    }
+    if (done) return;
+  }
+}
+
+// The audio of pieces read lately, by server, model, voice, speed and text,
+// up to a minute of it, so reading one again, such as a message or a voice's
+// sample, starts at once. The latest are kept.
+const KEPT_SECONDS = 60;
+const kept = new Map();
+const keptKey = (input, voice, rate) => JSON.stringify([settings.speechServer, modelFor(), voice, rate, input]);
+function keep(key, parts) {
+  kept.delete(key);
+  kept.set(key, parts);
+  let seconds = 0;
+  for (const [each, buffers] of [...kept].reverse()) {
+    seconds += buffers.reduce((sum, buffer) => sum + buffer.duration, 0);
+    if (seconds > KEPT_SECONDS) kept.delete(each);
+  }
+}
+
 // Plays the sentences in the voice, speed and volume given, asking for each
 // once the one before is answered, up to AHEAD ahead of the one being heard,
-// and queueing it to start as the one before ends, by the audio's own clock,
-// so a busy page doesn't leave gaps. onDone runs once the last has played;
-// onFailed with the sentences not yet played, once those queued have, if
-// the server fails first. Returns what stops it.
+// and queueing its audio as it comes, to start as what's before it ends, by
+// the audio's own clock, so a busy page doesn't leave gaps. onDone runs once
+// the last has played; onFailed with the sentences not yet played, once
+// those queued have, if the server fails first, which may repeat part of
+// one. Returns what stops it.
 export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
   const audio = wakeServerAudio();
   if (!audio) {
@@ -245,22 +304,23 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
   const gain = audio.createGain();
   gain.gain.value = volume;
   gain.connect(audio.destination);
-  // The pieces queued, how many have played, and when the last queued ends.
-  // Each is let go of once it's played.
+  // The audio queued, how many pieces have played, when the last queued ends,
+  // and once it has. Each part is let go of once it's played.
   const sources = new Set();
   let played = 0;
   let endsAt = 0;
+  let tail = Promise.resolve();
   let onEnded = () => {};
   const nextEnded = () => new Promise((resolve) => (onEnded = resolve));
 
-  const fetchPiece = (input) =>
+  const fetchPiece = (input, voice, onAudio) =>
     request('speech', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: modelFor(), input, voice: voiceFor(name), speed: rate, response_format: 'mp3' }),
+      body: JSON.stringify({ model: modelFor(), input, voice, speed: rate, response_format: 'pcm' }),
       signal: controller.signal,
-      parse: (response) => response.arrayBuffer(),
-    }).then((data) => audio.decodeAudioData(data));
+      parse: (response) => streamAudio(response, audio, onAudio),
+    });
 
   // A context the browser won't let play would never end a sentence.
   const playable = async () => {
@@ -272,16 +332,16 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
     if (audio.state !== 'running') throw new Error("Your browser didn't let the speech server play");
   };
 
-  const queue = (buffer, index) => {
+  const queue = (buffer) => {
     const source = audio.createBufferSource();
     source.buffer = buffer;
     source.connect(gain);
-    source.onended = () => {
-      sources.delete(source);
-      played = index + 1;
-      onEnded();
-      if (!stopped && played === pieces.length) onDone();
-    };
+    tail = new Promise((resolve) => {
+      source.onended = () => {
+        sources.delete(source);
+        resolve();
+      };
+    });
     const start = Math.max(endsAt, audio.currentTime);
     endsAt = start + buffer.duration;
     sources.add(source);
@@ -291,20 +351,37 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
   const run = async () => {
     for (let index = 0; index < pieces.length; index++) {
       while (!stopped && index > played + AHEAD) await nextEnded();
+      if (stopped) return;
+      const voice = voiceFor(name);
+      const key = keptKey(pieces[index], voice, rate);
+      const parts = kept.get(key) ?? [];
       try {
-        if (stopped) return;
-        const buffer = await fetchPiece(pieces[index]);
         await playable();
-        if (stopped) return;
-        setProblem(null);
-        queue(buffer, index);
+        if (parts.length) {
+          for (const buffer of parts) queue(buffer);
+        } else {
+          await fetchPiece(pieces[index], voice, async (buffer) => {
+            await playable();
+            if (stopped) return;
+            setProblem(null);
+            queue(buffer);
+            parts.push(buffer);
+          });
+        }
       } catch (error) {
         if (stopped) return;
         failed(error);
-        while (!stopped && played < index) await nextEnded();
+        await tail;
         if (!stopped) onFailed(pieces.slice(index));
         return;
       }
+      if (stopped) return;
+      if (parts.length) keep(key, parts);
+      tail.then(() => {
+        played = index + 1;
+        onEnded();
+        if (!stopped && played === pieces.length) onDone();
+      });
     }
   };
 
