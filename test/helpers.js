@@ -60,6 +60,8 @@ export function setupPage(
       failing: [],
       hold: false,
       held: [],
+      // How long its audio takes to arrive, once it starts answering.
+      bodyDelay: 0,
       release() {
         for (const answer of page.server.held.splice(0)) answer();
       },
@@ -87,7 +89,15 @@ export function setupPage(
       ok: status < 400,
       status,
       json: async () => page.server.voices,
-      arrayBuffer: async () => JSON.parse(init.body),
+      arrayBuffer: async () => {
+        if (page.server.bodyDelay) {
+          await new Promise((resolve, reject) => {
+            setTimeout(resolve, page.server.bodyDelay);
+            signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          });
+        }
+        return JSON.parse(init.body);
+      },
     };
   };
 

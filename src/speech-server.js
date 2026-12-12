@@ -5,9 +5,13 @@
 import { MAX_SENTENCE } from './sentences.js';
 import { settings, usingServer } from './settings.js';
 
-// How long the server may take over a sentence, or its voices, before it's
-// taken as failed, and how long the browser may take to let audio play.
+// How long the server may take to start answering, for a sentence or its
+// voices, before it's taken as failed, then how long the rest may take, as
+// Kokoro-FastAPI starts answering at once, and sends the audio as it's made,
+// which takes longer on a slow computer. And how long the browser may take to
+// let audio play.
 export const REQUEST_TIMEOUT_MS = 12000;
+const ANSWER_TIMEOUT_MS = 60000;
 const RESUME_TIMEOUT_MS = 1000;
 
 // The server's API key, kept for this tab only, out of localStorage, as
@@ -46,8 +50,23 @@ export function isWebAddress(address) {
 const endpoint = (path) =>
   `${settings.speechServer.trim().replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/audio/${path}`;
 
+// Why the server says it failed, as FastAPI's detail, which Kokoro-FastAPI
+// gives as an object, or OpenAI's error, without its last full stop.
+async function reasonFrom(response) {
+  try {
+    const body = await response.json();
+    const detail = body?.detail ?? body?.error;
+    const reason = typeof detail === 'string' ? detail : Array.isArray(detail) ? detail[0]?.msg : detail?.message;
+    return typeof reason === 'string' ? reason.trim().replace(/[.\s]+$/, '').slice(0, 200) : '';
+  } catch {
+    return '';
+  }
+}
+
 // Asks the server, then reads its answer with parse, giving up once it takes
-// too long or signal aborts. An error says the status the server answered.
+// too long or signal aborts. An error says the status the server answered,
+// and why, if it says. The browser doesn't say whether a server it couldn't
+// reach is down or doesn't allow Canvas's address, which CORS headers do.
 async function request(path, { parse, signal, ...init }) {
   const address = settings.speechServer.trim();
   if (!isWebAddress(address)) throw new Error(`${address} isn't an http:// or https:// address`);
@@ -55,17 +74,20 @@ async function request(path, { parse, signal, ...init }) {
   const headers = { ...init.headers, ...(key ? { Authorization: `Bearer ${key}` } : {}) };
   const controller = new AbortController();
   const abort = () => controller.abort();
-  const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
+  let timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
   signal?.addEventListener('abort', abort);
   try {
     let response;
     try {
       response = await window.fetch(endpoint(path), { ...init, headers, signal: controller.signal });
     } catch {
-      throw new Error(`Couldn't reach ${address}`);
+      throw new Error(`Couldn't reach ${address}, or it doesn't allow this site`);
     }
+    clearTimeout(timer);
+    timer = setTimeout(abort, ANSWER_TIMEOUT_MS);
     if (!response.ok) {
-      throw Object.assign(new Error(`The speech server answered ${response.status}`), {
+      const reason = await reasonFrom(response);
+      throw Object.assign(new Error(`The speech server answered ${response.status}${reason ? `: ${reason}` : ''}`), {
         status: response.status,
       });
     }
@@ -152,9 +174,19 @@ export function loadServerVoices({ force = false } = {}) {
   return promise;
 }
 
-// The voice to read with: the one named, or picked, or the server's first.
-// OpenAI's own voice names are understood by Kokoro-FastAPI too.
-const voiceFor = (name) => name || settings.serverVoice || serverVoices()[0] || 'alloy';
+// The voice to read with: the one named, or picked, unless the server lists
+// its voices without it, e.g. one picked for another server, or else the
+// server's first. OpenAI's own voice names are understood by Kokoro-FastAPI
+// too.
+export const pickedServerVoice = () => {
+  const listed = serverVoices();
+  const picked = settings.serverVoice;
+  return picked && (!listed.length || listed.includes(picked)) ? picked : '';
+};
+const voiceFor = (name) => name || pickedServerVoice() || serverVoices()[0] || 'alloy';
+
+// The model to read with, or OpenAI's, which Kokoro-FastAPI understands too.
+const modelFor = () => settings.serverModel.trim() || 'tts-1';
 
 // The AudioContext replies play through, made, or woken, as you click, as
 // browsers only let a page play sound after one.
@@ -225,7 +257,7 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
     request('speech', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'tts-1', input, voice: voiceFor(name), speed: rate, response_format: 'mp3' }),
+      body: JSON.stringify({ model: modelFor(), input, voice: voiceFor(name), speed: rate, response_format: 'mp3' }),
       signal: controller.signal,
       parse: (response) => response.arrayBuffer(),
     }).then((data) => audio.decodeAudioData(data));

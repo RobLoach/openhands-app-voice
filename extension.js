@@ -225,10 +225,20 @@ const SWITCHES = [
     key: 'speechServer',
     group: 'Voice output',
     label: 'Speech server',
-    description: 'Its address, e.g. http://localhost:8880/v1, and API key, kept in this tab only.',
+    description:
+      "Its address, e.g. http://localhost:8880/v1, the model it reads with, if not OpenAI's tts-1, and API key, kept in this tab only.",
     text: true,
     default: '',
     shown: () => settings.readWith === 'server',
+  },
+  // The speech server's model, on its row, as Speech server.
+  {
+    key: 'serverModel',
+    group: 'Voice output',
+    label: 'Model',
+    text: true,
+    default: '',
+    shown: () => false,
   },
   {
     key: 'voice',
@@ -2240,9 +2250,13 @@ function messageSentences(article) {
 // from POST /v1/audio/speech, played in turn through an AudioContext.
 
 
-// How long the server may take over a sentence, or its voices, before it's
-// taken as failed, and how long the browser may take to let audio play.
+// How long the server may take to start answering, for a sentence or its
+// voices, before it's taken as failed, then how long the rest may take, as
+// Kokoro-FastAPI starts answering at once, and sends the audio as it's made,
+// which takes longer on a slow computer. And how long the browser may take to
+// let audio play.
 const REQUEST_TIMEOUT_MS = 12000;
+const ANSWER_TIMEOUT_MS = 60000;
 const RESUME_TIMEOUT_MS = 1000;
 
 // The server's API key, kept for this tab only, out of localStorage, as
@@ -2279,8 +2293,23 @@ function isWebAddress(address) {
 const endpoint = (path) =>
   `${settings.speechServer.trim().replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/audio/${path}`;
 
+// Why the server says it failed, as FastAPI's detail, which Kokoro-FastAPI
+// gives as an object, or OpenAI's error, without its last full stop.
+async function reasonFrom(response) {
+  try {
+    const body = await response.json();
+    const detail = body?.detail ?? body?.error;
+    const reason = typeof detail === 'string' ? detail : Array.isArray(detail) ? detail[0]?.msg : detail?.message;
+    return typeof reason === 'string' ? reason.trim().replace(/[.\s]+$/, '').slice(0, 200) : '';
+  } catch {
+    return '';
+  }
+}
+
 // Asks the server, then reads its answer with parse, giving up once it takes
-// too long or signal aborts. An error says the status the server answered.
+// too long or signal aborts. An error says the status the server answered,
+// and why, if it says. The browser doesn't say whether a server it couldn't
+// reach is down or doesn't allow Canvas's address, which CORS headers do.
 async function request(path, { parse, signal, ...init }) {
   const address = settings.speechServer.trim();
   if (!isWebAddress(address)) throw new Error(`${address} isn't an http:// or https:// address`);
@@ -2288,17 +2317,20 @@ async function request(path, { parse, signal, ...init }) {
   const headers = { ...init.headers, ...(key ? { Authorization: `Bearer ${key}` } : {}) };
   const controller = new AbortController();
   const abort = () => controller.abort();
-  const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
+  let timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
   signal?.addEventListener('abort', abort);
   try {
     let response;
     try {
       response = await window.fetch(endpoint(path), { ...init, headers, signal: controller.signal });
     } catch {
-      throw new Error(`Couldn't reach ${address}`);
+      throw new Error(`Couldn't reach ${address}, or it doesn't allow this site`);
     }
+    clearTimeout(timer);
+    timer = setTimeout(abort, ANSWER_TIMEOUT_MS);
     if (!response.ok) {
-      throw Object.assign(new Error(`The speech server answered ${response.status}`), {
+      const reason = await reasonFrom(response);
+      throw Object.assign(new Error(`The speech server answered ${response.status}${reason ? `: ${reason}` : ''}`), {
         status: response.status,
       });
     }
@@ -2385,9 +2417,19 @@ function loadServerVoices({ force = false } = {}) {
   return promise;
 }
 
-// The voice to read with: the one named, or picked, or the server's first.
-// OpenAI's own voice names are understood by Kokoro-FastAPI too.
-const voiceFor = (name) => name || settings.serverVoice || serverVoices()[0] || 'alloy';
+// The voice to read with: the one named, or picked, unless the server lists
+// its voices without it, e.g. one picked for another server, or else the
+// server's first. OpenAI's own voice names are understood by Kokoro-FastAPI
+// too.
+const pickedServerVoice = () => {
+  const listed = serverVoices();
+  const picked = settings.serverVoice;
+  return picked && (!listed.length || listed.includes(picked)) ? picked : '';
+};
+const voiceFor = (name) => name || pickedServerVoice() || serverVoices()[0] || 'alloy';
+
+// The model to read with, or OpenAI's, which Kokoro-FastAPI understands too.
+const modelFor = () => settings.serverModel.trim() || 'tts-1';
 
 // The AudioContext replies play through, made, or woken, as you click, as
 // browsers only let a page play sound after one.
@@ -2458,7 +2500,7 @@ function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
     request('speech', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'tts-1', input, voice: voiceFor(name), speed: rate, response_format: 'mp3' }),
+      body: JSON.stringify({ model: modelFor(), input, voice: voiceFor(name), speed: rate, response_format: 'mp3' }),
       signal: controller.signal,
       parse: (response) => response.arrayBuffer(),
     }).then((data) => audio.decodeAudioData(data));
@@ -2960,7 +3002,11 @@ function serverChoices() {
   return {
     groups: voices.length ? [['Speech server', voices.map((name) => ({ name, label: name, details: '' }))]] : [],
     automatic: serverProblem() ? "Your browser's voices, until the server answers" : automatic,
-    unlisted: (name) => ({ label: name, details: 'Not on this server' }),
+    // One saved for another server isn't read with, but kept for it.
+    unlisted: (name) => ({
+      label: name,
+      details: voices.length ? 'Not on this server, so Automatic reads instead' : 'Not listed by this server',
+    }),
   };
 }
 
@@ -3098,9 +3144,9 @@ function textField(id, label, value, onSave) {
   return [input, el('label', 'flex min-w-0 w-full flex-col gap-2.5', labelText(label), input)];
 }
 
-// The speech server's address and API key, and why it can't be used, if
-// it can't. An address that isn't a web one isn't saved. The key stays in
-// this tab only.
+// The speech server's address, model and API key, and why it can't be
+// used, if it can't. An address that isn't a web one isn't saved. The key
+// stays in this tab only.
 function buildServerFields(item, onChange, onKey) {
   const id = `voice-${item.key}`;
   const [address, addressField] = textField(id, item.label, settings[item.key], (value) => {
@@ -3116,18 +3162,24 @@ function buildServerFields(item, onChange, onKey) {
   address.spellcheck = false;
   address.placeholder = 'http://localhost:8880/v1';
   address.setAttribute('aria-describedby', `${id}-hint`);
+  const [model, modelField] = textField('voice-serverModel', 'Model', settings.serverModel, (value) =>
+    onChange({ ...settings, serverModel: value }),
+  );
+  model.spellcheck = false;
+  model.placeholder = 'tts-1';
   const [key, keyField] = textField(`${id}-key`, 'API key', serverKey(), (value) => {
     setServerKey(value);
     onKey();
   });
   key.type = 'password';
-  key.autocomplete = 'off';
+  // Rather than off, which password managers pass over for a password.
+  key.autocomplete = 'new-password';
   const hint = rowHint(item, id);
   const status = el('p', 'text-xs leading-5 text-contrast', serverProblem() ?? '');
   status.dataset.testid = `${id}-status`;
   status.setAttribute('role', 'status');
   status.hidden = !serverProblem();
-  const fields = el('div', 'flex min-w-0 flex-col gap-4', addressField, keyField);
+  const fields = el('div', 'flex min-w-0 flex-col gap-4', addressField, modelField, keyField);
   return { row: el('div', ROW_CLASS, fields, hint, status) };
 }
 
