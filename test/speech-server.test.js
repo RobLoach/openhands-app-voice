@@ -104,7 +104,7 @@ test('Read aloud buttons read through the speech server, at the chosen speed and
   await flush();
 
   assert.deepEqual(page.played, [
-    { model: 'tts-1', input: 'All tests pass.', voice: 'af_heart', speed: 1.5, response_format: 'mp3', volume: 0.25 },
+    { model: 'tts-1', input: 'All tests pass.', voice: 'af_heart', speed: 1.5, response_format: 'pcm', volume: 0.25 },
   ]);
   assert.deepEqual(page.utterances, []);
   assert.equal(button.getAttribute('aria-pressed'), 'true');
@@ -346,6 +346,80 @@ test('reads with the model entered, or tts-1', async (t) => {
   assert.equal(page.played[1].model, 'kokoro');
 });
 
+test('plays the audio as it comes, a sample split between parts kept whole', async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER },
+    before: (page) => {
+      page.server.chunkBytes = 24001;
+      page.server.bodyDelay = 5000;
+    },
+  });
+  readAloud(page).click();
+  await flush();
+  await page.wait(5000);
+  assert.deepEqual(page.played.map(({ input }) => input), ['All tests pass.']);
+  assert.deepEqual(page.starts, [0]);
+
+  await page.wait(5000);
+  assert.deepEqual(page.played.map(({ input }) => input), ['All tests pass.', 'All tests pass.']);
+  assert.deepEqual(page.starts, [0, 0.5]);
+});
+
+test('reads a long first sentence in two, from its first comma past the start', async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: article('<p>When you run the tests on this branch, every one of them passes, and the build works.</p>'),
+    settings: { readAloud: true, ...SERVER },
+  });
+  readAloud(page).click();
+  await flush();
+
+  assert.deepEqual(page.played.map(({ input }) => input), [
+    'When you run the tests on this branch, every one of them passes,',
+    'and the build works.',
+  ]);
+});
+
+test('reads a message again without asking the server again', async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER },
+  });
+  readAloud(page).click();
+  await flush();
+  await page.finishPlaying();
+  readAloud(page).click();
+  await flush();
+
+  assert.deepEqual(page.played.map(({ input }) => input), ['All tests pass.', 'All tests pass.']);
+  assert.equal(speechRequests(page).length, 1);
+
+  // Not at another speed.
+  await page.changeSettings({ readAloud: true, ...SERVER, readingSpeed: '1.5' });
+  await page.finishPlaying();
+  readAloud(page).click();
+  await flush();
+  assert.equal(speechRequests(page).length, 2);
+});
+
+test('reads through the server when the browser turns down waking its audio without a click', async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER },
+    before: (page) => {
+      page.window.AudioContext.prototype.resume = () => Promise.reject(new Error('NotAllowedError'));
+    },
+  });
+  readAloud(page).click();
+  await flush();
+
+  assert.deepEqual(page.played.map(({ input }) => input), ['All tests pass.']);
+});
+
 test('stopping while a sentence is fetched aborts it, and nothing plays after', async (t) => {
   const { page } = await start(t, {
     path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
@@ -494,6 +568,7 @@ test("reads with the server in browsers that can't read aloud, and stops quietly
   assert.equal(readAloud(page).getAttribute('aria-pressed'), 'false');
 
   page.server.status = 500;
+  page.document.querySelector('[data-testid="agent-message"] p').textContent = 'Something else.';
   readAloud(page).click();
   await flush();
   assert.equal(page.played.length, 1);

@@ -90,6 +90,21 @@ test('sends what you said, reads the reply aloud, then listens again', async (t)
   assert.equal(listening(page), true);
 });
 
+test("reads the reply as soon as Canvas's Stop goes, rather than at the next check of a long run", async (t) => {
+  const { page, host } = await voiceChat(t);
+  await say(page, 'Run the tests');
+  // Past 5 minutes, it checks every 10 seconds.
+  for (let second = 0; second < 361; second += 1) await page.wait(1000);
+  host.statuses[A] = 'finished';
+  host.turns[A].leaf = 'e2';
+  page.document.querySelector('[data-testid="stop-button"]').remove();
+  await flush();
+  assert.deepEqual(page.utterances, []);
+
+  await page.wait(500);
+  assert.deepEqual(page.utterances, ['Done.', 'All tests pass.']);
+});
+
 test('with Listen again after a reply off, reads the reply and stops', async (t) => {
   const { page, host } = await voiceChat(t, {
     autoSend: true,
@@ -1893,7 +1908,7 @@ test('reads replies through the speech server, at the chosen speed and volume, t
     input,
     voice: 'bf_emma',
     speed: 1.25,
-    response_format: 'mp3',
+    response_format: 'pcm',
     volume: 0.5,
   });
   // Each is queued to start as the one before ends.
