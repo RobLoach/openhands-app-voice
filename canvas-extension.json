@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "openhands-app-voice",
   "display_name": "Voice",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Talk with the agent: read its replies aloud, listen again, stop the mic when you pause, read aloud buttons and voice commands.",
   "entrypoint": "extension.js",
   "contributes": {

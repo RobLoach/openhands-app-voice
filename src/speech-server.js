@@ -195,7 +195,8 @@ export function wakeServerAudio() {
   const Context = window.AudioContext ?? window.webkitAudioContext;
   if (!Context) return null;
   context ??= new Context();
-  context.resume?.();
+  // Without a click, a browser may turn it down, as Safari does.
+  Promise.resolve(context.resume?.()).catch(() => {});
   return context;
 }
 export function closeServerAudio() {
