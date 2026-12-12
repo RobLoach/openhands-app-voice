@@ -145,10 +145,20 @@ export const SWITCHES = [
     key: 'speechServer',
     group: 'Voice output',
     label: 'Speech server',
-    description: 'Its address, e.g. http://localhost:8880/v1, and API key, kept in this tab only.',
+    description:
+      "Its address, e.g. http://localhost:8880/v1, the model it reads with, if not OpenAI's tts-1, and API key, kept in this tab only.",
     text: true,
     default: '',
     shown: () => settings.readWith === 'server',
+  },
+  // The speech server's model, on its row, as Speech server.
+  {
+    key: 'serverModel',
+    group: 'Voice output',
+    label: 'Model',
+    text: true,
+    default: '',
+    shown: () => false,
   },
   {
     key: 'voice',

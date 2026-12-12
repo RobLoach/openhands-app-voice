@@ -225,10 +225,20 @@ const SWITCHES = [
     key: 'speechServer',
     group: 'Voice output',
     label: 'Speech server',
-    description: 'Its address, e.g. http://localhost:8880/v1, and API key, kept in this tab only.',
+    description:
+      "Its address, e.g. http://localhost:8880/v1, the model it reads with, if not OpenAI's tts-1, and API key, kept in this tab only.",
     text: true,
     default: '',
     shown: () => settings.readWith === 'server',
+  },
+  // The speech server's model, on its row, as Speech server.
+  {
+    key: 'serverModel',
+    group: 'Voice output',
+    label: 'Model',
+    text: true,
+    default: '',
+    shown: () => false,
   },
   {
     key: 'voice',
@@ -2132,14 +2142,121 @@ const ko = [
 ], Co = ["abbreviation", "biblioref", "glossref", "noteref", "pagebreak"], Ro = ["biblioref", "glossref"], Io = ["audio", "video", "image", "figure", "math", "table", "cover"], Po = ["cell", "rowheader"], Ao = ["separator"]; new Set(Co); new Set(Io); new Set(Po); new Set(Ao); new Set(Ro);
 new Set(ko);
 
+// Text with each bare URL read as a link to its host, without any user
+// name, password or www., stopping before trailing punctuation and a
+// closing parenthesis.
+function speakableLinks(text) {
+  return text.replace(/https?:\/\/(?:[^\s/?#@]*@)?(?:www\.)?([^\s/?#:)]+)[^\s)]*?(?=[.,;:!?]*(?:[\s)]|$))/g, 'a link to $1');
+}
+
+// Replies are Markdown, which is read out as raw text. Strip the syntax,
+// read a bare or <autolinked> URL as a link to its host and an autolinked
+// email as its address, keep a lone * such as 2 * 3 or *.js, keep a line
+// break between lines, such as list items, headings and table rows, whose
+// cells are read as a list, and cut on a word boundary without splitting
+// an emoji.
+function plainText(markdown, max = 200) {
+  const stripped = markdown
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/^\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?\s*)?$/gm, ' ')
+    .replace(/^\s*\|(.*?)\|?\s*$/gm, (_, cells) => cells.split('|').map((cell) => cell.trim()).join(', '))
+    .replace(/<(https?:\/\/[^\s<>]+)>/gi, '$1')
+    .replace(/<(?:mailto:)?([^\s<>@]+@[^\s<>@]+)>/gi, '$1')
+    .replace(/<\/?[a-z][^>]*>/gi, ' ')
+    .replace(/\[\^[^\]]*\]:?/g, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+  const text = speakableLinks(stripped)
+    .replace(/^\s*([-*_])(?:\s*\1){2,}\s*$/gm, ' ')
+    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
+    .replace(/(?<!\w)(__?)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, '$2')
+    .replace(/(?<!\w)(\*\*\*?)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, '$2')
+    .replace(/(?<!\w)\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\w)/g, '$1')
+    .replace(/\*{2,}|~~|`+/g, '')
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+  const chars = Array.from(text);
+  if (chars.length <= max) return text;
+  const cut = chars.slice(0, max).join('');
+  const space = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('\n'));
+  return `${(space > cut.length / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+// Text as speech: split into sentences, a reply's Markdown stripped and its
+// code left on screen, and the agent's messages on the page read in full.
+
+
+// Replies are cut to this many characters, and read a sentence at a time,
+// as Chrome stops reading a long utterance after about 15 seconds.
+const MAX_SPOKEN = 1500;
+
+// Sentences longer than this are read in pieces, for the same reason.
+const MAX_SENTENCE = 200;
+
+// A long sentence in pieces, broken at its last comma or semicolon that
+// leaves a piece at least half as long, else at a space.
+function piecesOf(sentence) {
+  const pieces = [];
+  let rest = sentence;
+  while (rest.length > MAX_SENTENCE) {
+    const head = rest.slice(0, MAX_SENTENCE);
+    const pause = Math.max(head.lastIndexOf(', '), head.lastIndexOf('; '));
+    const space = head.lastIndexOf(' ');
+    const end = pause > MAX_SENTENCE / 2 ? pause + 1 : space > 0 ? space : MAX_SENTENCE;
+    pieces.push(rest.slice(0, end).trim());
+    rest = rest.slice(end).trim();
+  }
+  return [...pieces, rest];
+}
+
+// Text split into sentences in Canvas's language, or in one go for a
+// language the browser doesn't know, with long ones in pieces.
+function sentencesOf(text) {
+  let segments;
+  try {
+    segments = [...new Intl.Segmenter(canvasLanguage(), { granularity: 'sentence' }).segment(text)];
+  } catch {
+    segments = [{ segment: text }];
+  }
+  return segments.map(({ segment }) => segment.trim()).filter(Boolean).flatMap(piecesOf);
+}
+
+// A reply as speech: Markdown stripped, code left on screen, and lines,
+// such as list items and headings, as separate sentences. A cut reply ends
+// by pointing to the chat, rather than with plainText's trailing ellipsis.
+function spokenSentences(markdown) {
+  const text = markdown.replace(/```[\s\S]*?(?:```|$)/g, ' The code is in the chat. ');
+  const spoken = plainText(text, MAX_SPOKEN);
+  const cut = spoken !== plainText(text, Infinity);
+  const sentences = (cut ? spoken.slice(0, -1) : spoken).split('\n').flatMap(sentencesOf);
+  return cut ? [...sentences, 'The rest is in the chat.'] : sentences;
+}
+
+// One of the agent's messages on the page as speech, read in full, with
+// paragraphs, items and cells as separate sentences, and bare URLs read
+// as links to their hosts.
+function messageSentences(article) {
+  const copy = article.cloneNode(true);
+  for (const node of copy.querySelectorAll(`${MESSAGE_ACTIONS}, button`)) node.remove();
+  for (const code of copy.querySelectorAll('pre')) code.replaceWith(' The code is in the chat. ');
+  for (const block of copy.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote')) {
+    block.append('\n');
+  }
+  return copy.textContent.split(/\n+/).flatMap((line) => sentencesOf(speakableLinks(line.replace(/\s+/g, ' '))));
+}
+
 // Reading aloud with a speech server of your own, one with OpenAI's API such
 // as Kokoro-FastAPI: its voices from GET /v1/audio/voices, and each sentence
 // from POST /v1/audio/speech, played in turn through an AudioContext.
 
 
-// How long the server may take over a sentence, or its voices, before it's
-// taken as failed, and how long the browser may take to let audio play.
+// How long the server may take to start answering, for a sentence or its
+// voices, before it's taken as failed, then how long the rest may take, as
+// Kokoro-FastAPI starts answering at once, and sends the audio as it's made,
+// which takes longer on a slow computer. And how long the browser may take to
+// let audio play.
 const REQUEST_TIMEOUT_MS = 12000;
+const ANSWER_TIMEOUT_MS = 60000;
 const RESUME_TIMEOUT_MS = 1000;
 
 // The server's API key, kept for this tab only, out of localStorage, as
@@ -2176,8 +2293,23 @@ function isWebAddress(address) {
 const endpoint = (path) =>
   `${settings.speechServer.trim().replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/audio/${path}`;
 
+// Why the server says it failed, as FastAPI's detail, which Kokoro-FastAPI
+// gives as an object, or OpenAI's error, without its last full stop.
+async function reasonFrom(response) {
+  try {
+    const body = await response.json();
+    const detail = body?.detail ?? body?.error;
+    const reason = typeof detail === 'string' ? detail : Array.isArray(detail) ? detail[0]?.msg : detail?.message;
+    return typeof reason === 'string' ? reason.trim().replace(/[.\s]+$/, '').slice(0, 200) : '';
+  } catch {
+    return '';
+  }
+}
+
 // Asks the server, then reads its answer with parse, giving up once it takes
-// too long or signal aborts. An error says the status the server answered.
+// too long or signal aborts. An error says the status the server answered,
+// and why, if it says. The browser doesn't say whether a server it couldn't
+// reach is down or doesn't allow Canvas's address, which CORS headers do.
 async function request(path, { parse, signal, ...init }) {
   const address = settings.speechServer.trim();
   if (!isWebAddress(address)) throw new Error(`${address} isn't an http:// or https:// address`);
@@ -2185,17 +2317,20 @@ async function request(path, { parse, signal, ...init }) {
   const headers = { ...init.headers, ...(key ? { Authorization: `Bearer ${key}` } : {}) };
   const controller = new AbortController();
   const abort = () => controller.abort();
-  const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
+  let timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
   signal?.addEventListener('abort', abort);
   try {
     let response;
     try {
       response = await window.fetch(endpoint(path), { ...init, headers, signal: controller.signal });
     } catch {
-      throw new Error(`Couldn't reach ${address}`);
+      throw new Error(`Couldn't reach ${address}, or it doesn't allow this site`);
     }
+    clearTimeout(timer);
+    timer = setTimeout(abort, ANSWER_TIMEOUT_MS);
     if (!response.ok) {
-      throw Object.assign(new Error(`The speech server answered ${response.status}`), {
+      const reason = await reasonFrom(response);
+      throw Object.assign(new Error(`The speech server answered ${response.status}${reason ? `: ${reason}` : ''}`), {
         status: response.status,
       });
     }
@@ -2282,9 +2417,19 @@ function loadServerVoices({ force = false } = {}) {
   return promise;
 }
 
-// The voice to read with: the one named, or picked, or the server's first.
-// OpenAI's own voice names are understood by Kokoro-FastAPI too.
-const voiceFor = (name) => name || settings.serverVoice || serverVoices()[0] || 'alloy';
+// The voice to read with: the one named, or picked, unless the server lists
+// its voices without it, e.g. one picked for another server, or else the
+// server's first. OpenAI's own voice names are understood by Kokoro-FastAPI
+// too.
+const pickedServerVoice = () => {
+  const listed = serverVoices();
+  const picked = settings.serverVoice;
+  return picked && (!listed.length || listed.includes(picked)) ? picked : '';
+};
+const voiceFor = (name) => name || pickedServerVoice() || serverVoices()[0] || 'alloy';
+
+// The model to read with, or OpenAI's, which Kokoro-FastAPI understands too.
+const modelFor = () => settings.serverModel.trim() || 'tts-1';
 
 // The AudioContext replies play through, made, or woken, as you click, as
 // browsers only let a page play sound after one.
@@ -2301,97 +2446,131 @@ function closeServerAudio() {
   context = null;
 }
 
-// Plays the sentences in the voice, speed and volume given, fetching each
-// one while the one before plays. onDone runs once the last has played;
-// onFailed with the sentences not yet played, if the server fails first.
-// Returns what stops it.
+// How many sentences may be asked for ahead of the one being heard, so the
+// server isn't left idle while a short one plays before a long one, yet
+// isn't asked for much that's never heard once reading stops.
+const AHEAD = 2;
+
+// Pieces shorter than this are read along with the next, e.g. a table's
+// cells, as each one the server reads takes a request of its own and pauses
+// either side, though not past what a sentence may be. The first is left as
+// it is, so reading starts sooner.
+const SHORT_PIECE = 40;
+function joinShort(sentences) {
+  const pieces = sentences.slice(0, 1);
+  for (const sentence of sentences.slice(1)) {
+    const last = pieces.at(-1);
+    if (pieces.length > 1 && last.length < SHORT_PIECE && last.length + sentence.length < MAX_SENTENCE) {
+      pieces[pieces.length - 1] = `${last}${/[.!?:;,]$/.test(last) ? '' : '.'} ${sentence}`;
+    } else {
+      pieces.push(sentence);
+    }
+  }
+  return pieces;
+}
+
+// Plays the sentences in the voice, speed and volume given, asking for each
+// once the one before is answered, up to AHEAD ahead of the one being heard,
+// and queueing it to start as the one before ends, by the audio's own clock,
+// so a busy page doesn't leave gaps. onDone runs once the last has played;
+// onFailed with the sentences not yet played, once those queued have, if
+// the server fails first. Returns what stops it.
 function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
   const audio = wakeServerAudio();
-  let stopped = false;
-  let source = null;
   if (!audio) {
     onFailed(sentences);
     return () => {};
   }
+  const pieces = joinShort(sentences);
+  let stopped = false;
   // Aborts what's still being fetched once it's stopped.
   const controller = new AbortController();
-  // Automatic reads with the server's first voice, so its list is asked for
-  // again if it failed.
-  const listed = name || settings.serverVoice ? Promise.resolve() : loadServerVoices();
-  const fetched = new Map();
-  const fetchSentence = (index) => {
-    if (!fetched.has(index)) {
-      const body = {
-        model: 'tts-1',
-        input: sentences[index],
-        voice: voiceFor(name),
-        speed: rate,
-        response_format: 'mp3',
-      };
-      fetched.set(
-        index,
-        request('speech', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-          parse: (response) => response.arrayBuffer(),
-        }).then((data) => audio.decodeAudioData(data)),
-      );
-      // Unplayed ones don't fail on their own.
-      fetched.get(index).catch(() => {});
-    }
-    return fetched.get(index);
+  const gain = audio.createGain();
+  gain.gain.value = volume;
+  gain.connect(audio.destination);
+  // The pieces queued, how many have played, and when the last queued ends.
+  // Each is let go of once it's played.
+  const sources = new Set();
+  let played = 0;
+  let endsAt = 0;
+  let onEnded = () => {};
+  const nextEnded = () => new Promise((resolve) => (onEnded = resolve));
+
+  const fetchPiece = (input) =>
+    request('speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelFor(), input, voice: voiceFor(name), speed: rate, response_format: 'mp3' }),
+      signal: controller.signal,
+      parse: (response) => response.arrayBuffer(),
+    }).then((data) => audio.decodeAudioData(data));
+
+  // A context the browser won't let play would never end a sentence.
+  const playable = async () => {
+    if (audio.state === 'running') return;
+    await Promise.race([
+      Promise.resolve(audio.resume?.()).catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, RESUME_TIMEOUT_MS)),
+    ]);
+    if (audio.state !== 'running') throw new Error("Your browser didn't let the speech server play");
   };
-  const play = async (index) => {
-    if (index >= sentences.length) {
-      onDone();
-      return;
-    }
-    let buffer;
-    try {
-      buffer = await fetchSentence(index);
-      // A context the browser won't let play would never end a sentence.
-      if (!stopped && audio.state !== 'running') {
-        await Promise.race([
-          Promise.resolve(audio.resume?.()).catch(() => {}),
-          new Promise((resolve) => setTimeout(resolve, RESUME_TIMEOUT_MS)),
-        ]);
-        if (audio.state !== 'running') throw new Error("Your browser didn't let the speech server play");
-      }
-    } catch (error) {
-      if (stopped) return;
-      failed(error);
-      onFailed(sentences.slice(index));
-      return;
-    }
-    if (stopped) return;
-    setProblem(null);
-    if (index + 1 < sentences.length) fetchSentence(index + 1);
-    source = audio.createBufferSource();
+
+  const queue = (buffer, index) => {
+    const source = audio.createBufferSource();
     source.buffer = buffer;
-    const gain = audio.createGain();
-    gain.gain.value = volume;
-    source.connect(gain).connect(audio.destination);
+    source.connect(gain);
     source.onended = () => {
-      if (!stopped) play(index + 1);
+      sources.delete(source);
+      played = index + 1;
+      onEnded();
+      if (!stopped && played === pieces.length) onDone();
     };
-    source.start();
+    const start = Math.max(endsAt, audio.currentTime);
+    endsAt = start + buffer.duration;
+    sources.add(source);
+    source.start(start);
   };
-  // A server whose voices couldn't be had won't read either, so the browser
-  // reads at once, rather than after it's asked for the first sentence too.
+
+  const run = async () => {
+    for (let index = 0; index < pieces.length; index++) {
+      while (!stopped && index > played + AHEAD) await nextEnded();
+      try {
+        if (stopped) return;
+        const buffer = await fetchPiece(pieces[index]);
+        await playable();
+        if (stopped) return;
+        setProblem(null);
+        queue(buffer, index);
+      } catch (error) {
+        if (stopped) return;
+        failed(error);
+        while (!stopped && played < index) await nextEnded();
+        if (!stopped) onFailed(pieces.slice(index));
+        return;
+      }
+    }
+  };
+
+  // Automatic reads with the server's first voice, so its list is asked for
+  // again if it failed. A server whose voices couldn't be had won't read
+  // either, so the browser reads at once, rather than after it's asked for
+  // the first sentence too.
+  const listed = name || settings.serverVoice ? Promise.resolve() : loadServerVoices();
   listed.then((error) => {
     if (stopped) return;
     if (error) onFailed(sentences);
-    else play(0);
+    else run();
   });
   return () => {
     stopped = true;
     controller.abort();
-    try {
-      source?.stop();
-    } catch {
-      // It had ended.
+    onEnded();
+    for (const source of sources) {
+      try {
+        source.stop();
+      } catch {
+        // It had ended.
+      }
     }
   };
 }
@@ -2823,7 +3002,11 @@ function serverChoices() {
   return {
     groups: voices.length ? [['Speech server', voices.map((name) => ({ name, label: name, details: '' }))]] : [],
     automatic: serverProblem() ? "Your browser's voices, until the server answers" : automatic,
-    unlisted: (name) => ({ label: name, details: 'Not on this server' }),
+    // One saved for another server isn't read with, but kept for it.
+    unlisted: (name) => ({
+      label: name,
+      details: voices.length ? 'Not on this server, so Automatic reads instead' : 'Not listed by this server',
+    }),
   };
 }
 
@@ -2961,9 +3144,9 @@ function textField(id, label, value, onSave) {
   return [input, el('label', 'flex min-w-0 w-full flex-col gap-2.5', labelText(label), input)];
 }
 
-// The speech server's address and API key, and why it can't be used, if
-// it can't. An address that isn't a web one isn't saved. The key stays in
-// this tab only.
+// The speech server's address, model and API key, and why it can't be
+// used, if it can't. An address that isn't a web one isn't saved. The key
+// stays in this tab only.
 function buildServerFields(item, onChange, onKey) {
   const id = `voice-${item.key}`;
   const [address, addressField] = textField(id, item.label, settings[item.key], (value) => {
@@ -2979,18 +3162,24 @@ function buildServerFields(item, onChange, onKey) {
   address.spellcheck = false;
   address.placeholder = 'http://localhost:8880/v1';
   address.setAttribute('aria-describedby', `${id}-hint`);
+  const [model, modelField] = textField('voice-serverModel', 'Model', settings.serverModel, (value) =>
+    onChange({ ...settings, serverModel: value }),
+  );
+  model.spellcheck = false;
+  model.placeholder = 'tts-1';
   const [key, keyField] = textField(`${id}-key`, 'API key', serverKey(), (value) => {
     setServerKey(value);
     onKey();
   });
   key.type = 'password';
-  key.autocomplete = 'off';
+  // Rather than off, which password managers pass over for a password.
+  key.autocomplete = 'new-password';
   const hint = rowHint(item, id);
   const status = el('p', 'text-xs leading-5 text-contrast', serverProblem() ?? '');
   status.dataset.testid = `${id}-status`;
   status.setAttribute('role', 'status');
   status.hidden = !serverProblem();
-  const fields = el('div', 'flex min-w-0 flex-col gap-4', addressField, keyField);
+  const fields = el('div', 'flex min-w-0 flex-col gap-4', addressField, modelField, keyField);
   return { row: el('div', ROW_CLASS, fields, hint, status) };
 }
 
@@ -3711,109 +3900,6 @@ function watchMic(audio, onLevel) {
 
   start();
   return stop;
-}
-
-// Text with each bare URL read as a link to its host, without any user
-// name, password or www., stopping before trailing punctuation and a
-// closing parenthesis.
-function speakableLinks(text) {
-  return text.replace(/https?:\/\/(?:[^\s/?#@]*@)?(?:www\.)?([^\s/?#:)]+)[^\s)]*?(?=[.,;:!?]*(?:[\s)]|$))/g, 'a link to $1');
-}
-
-// Replies are Markdown, which is read out as raw text. Strip the syntax,
-// read a bare or <autolinked> URL as a link to its host and an autolinked
-// email as its address, keep a lone * such as 2 * 3 or *.js, keep a line
-// break between lines, such as list items, headings and table rows, whose
-// cells are read as a list, and cut on a word boundary without splitting
-// an emoji.
-function plainText(markdown, max = 200) {
-  const stripped = markdown
-    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
-    .replace(/^\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?\s*)?$/gm, ' ')
-    .replace(/^\s*\|(.*?)\|?\s*$/gm, (_, cells) => cells.split('|').map((cell) => cell.trim()).join(', '))
-    .replace(/<(https?:\/\/[^\s<>]+)>/gi, '$1')
-    .replace(/<(?:mailto:)?([^\s<>@]+@[^\s<>@]+)>/gi, '$1')
-    .replace(/<\/?[a-z][^>]*>/gi, ' ')
-    .replace(/\[\^[^\]]*\]:?/g, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
-  const text = speakableLinks(stripped)
-    .replace(/^\s*([-*_])(?:\s*\1){2,}\s*$/gm, ' ')
-    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
-    .replace(/(?<!\w)(__?)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, '$2')
-    .replace(/(?<!\w)(\*\*\*?)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, '$2')
-    .replace(/(?<!\w)\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\w)/g, '$1')
-    .replace(/\*{2,}|~~|`+/g, '')
-    .replace(/[^\S\n]+/g, ' ')
-    .replace(/\s*\n\s*/g, '\n')
-    .trim();
-  const chars = Array.from(text);
-  if (chars.length <= max) return text;
-  const cut = chars.slice(0, max).join('');
-  const space = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('\n'));
-  return `${(space > cut.length / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
-}
-
-// Text as speech: split into sentences, a reply's Markdown stripped and its
-// code left on screen, and the agent's messages on the page read in full.
-
-
-// Replies are cut to this many characters, and read a sentence at a time,
-// as Chrome stops reading a long utterance after about 15 seconds.
-const MAX_SPOKEN = 1500;
-
-// Sentences longer than this are read in pieces, for the same reason.
-const MAX_SENTENCE = 200;
-
-// A long sentence in pieces, broken at its last comma or semicolon that
-// leaves a piece at least half as long, else at a space.
-function piecesOf(sentence) {
-  const pieces = [];
-  let rest = sentence;
-  while (rest.length > MAX_SENTENCE) {
-    const head = rest.slice(0, MAX_SENTENCE);
-    const pause = Math.max(head.lastIndexOf(', '), head.lastIndexOf('; '));
-    const space = head.lastIndexOf(' ');
-    const end = pause > MAX_SENTENCE / 2 ? pause + 1 : space > 0 ? space : MAX_SENTENCE;
-    pieces.push(rest.slice(0, end).trim());
-    rest = rest.slice(end).trim();
-  }
-  return [...pieces, rest];
-}
-
-// Text split into sentences in Canvas's language, or in one go for a
-// language the browser doesn't know, with long ones in pieces.
-function sentencesOf(text) {
-  let segments;
-  try {
-    segments = [...new Intl.Segmenter(canvasLanguage(), { granularity: 'sentence' }).segment(text)];
-  } catch {
-    segments = [{ segment: text }];
-  }
-  return segments.map(({ segment }) => segment.trim()).filter(Boolean).flatMap(piecesOf);
-}
-
-// A reply as speech: Markdown stripped, code left on screen, and lines,
-// such as list items and headings, as separate sentences. A cut reply ends
-// by pointing to the chat, rather than with plainText's trailing ellipsis.
-function spokenSentences(markdown) {
-  const text = markdown.replace(/```[\s\S]*?(?:```|$)/g, ' The code is in the chat. ');
-  const spoken = plainText(text, MAX_SPOKEN);
-  const cut = spoken !== plainText(text, Infinity);
-  const sentences = (cut ? spoken.slice(0, -1) : spoken).split('\n').flatMap(sentencesOf);
-  return cut ? [...sentences, 'The rest is in the chat.'] : sentences;
-}
-
-// One of the agent's messages on the page as speech, read in full, with
-// paragraphs, items and cells as separate sentences, and bare URLs read
-// as links to their hosts.
-function messageSentences(article) {
-  const copy = article.cloneNode(true);
-  for (const node of copy.querySelectorAll(`${MESSAGE_ACTIONS}, button`)) node.remove();
-  for (const code of copy.querySelectorAll('pre')) code.replaceWith(' The code is in the chat. ');
-  for (const block of copy.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote')) {
-    block.append('\n');
-  }
-  return copy.textContent.split(/\n+/).flatMap((line) => sentencesOf(speakableLinks(line.replace(/\s+/g, ' '))));
 }
 
 // Send when the mic stops, Read replies aloud and Stop the mic when I

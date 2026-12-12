@@ -94,7 +94,11 @@ function serverChoices() {
   return {
     groups: voices.length ? [['Speech server', voices.map((name) => ({ name, label: name, details: '' }))]] : [],
     automatic: serverProblem() ? "Your browser's voices, until the server answers" : automatic,
-    unlisted: (name) => ({ label: name, details: 'Not on this server' }),
+    // One saved for another server isn't read with, but kept for it.
+    unlisted: (name) => ({
+      label: name,
+      details: voices.length ? 'Not on this server, so Automatic reads instead' : 'Not listed by this server',
+    }),
   };
 }
 
@@ -232,9 +236,9 @@ function textField(id, label, value, onSave) {
   return [input, el('label', 'flex min-w-0 w-full flex-col gap-2.5', labelText(label), input)];
 }
 
-// The speech server's address and API key, and why it can't be used, if
-// it can't. An address that isn't a web one isn't saved. The key stays in
-// this tab only.
+// The speech server's address, model and API key, and why it can't be
+// used, if it can't. An address that isn't a web one isn't saved. The key
+// stays in this tab only.
 function buildServerFields(item, onChange, onKey) {
   const id = `voice-${item.key}`;
   const [address, addressField] = textField(id, item.label, settings[item.key], (value) => {
@@ -250,18 +254,24 @@ function buildServerFields(item, onChange, onKey) {
   address.spellcheck = false;
   address.placeholder = 'http://localhost:8880/v1';
   address.setAttribute('aria-describedby', `${id}-hint`);
+  const [model, modelField] = textField('voice-serverModel', 'Model', settings.serverModel, (value) =>
+    onChange({ ...settings, serverModel: value }),
+  );
+  model.spellcheck = false;
+  model.placeholder = 'tts-1';
   const [key, keyField] = textField(`${id}-key`, 'API key', serverKey(), (value) => {
     setServerKey(value);
     onKey();
   });
   key.type = 'password';
-  key.autocomplete = 'off';
+  // Rather than off, which password managers pass over for a password.
+  key.autocomplete = 'new-password';
   const hint = rowHint(item, id);
   const status = el('p', 'text-xs leading-5 text-contrast', serverProblem() ?? '');
   status.dataset.testid = `${id}-status`;
   status.setAttribute('role', 'status');
   status.hidden = !serverProblem();
-  const fields = el('div', 'flex min-w-0 flex-col gap-4', addressField, keyField);
+  const fields = el('div', 'flex min-w-0 flex-col gap-4', addressField, modelField, keyField);
   return { row: el('div', ROW_CLASS, fields, hint, status) };
 }
 

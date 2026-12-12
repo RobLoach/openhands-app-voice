@@ -146,7 +146,7 @@ test("says the server can't be reached on the settings page", async (t) => {
 
   assert.equal(
     testid(page, 'voice-speechServer-status').textContent,
-    "Couldn't reach http://tts.test:8880/v1, so your browser's voices read aloud instead.",
+    "Couldn't reach http://tts.test:8880/v1, or it doesn't allow this site, so your browser's voices read aloud instead.",
   );
   assert.deepEqual(choices(page, 'serverVoice'), [
     ['Automatic', "Your browser's voices, until the server answers"],
@@ -220,6 +220,130 @@ test("reads with the browser's voices once the server's voices take too long, wi
 
   assert.deepEqual(speechRequests(page), []);
   assert.deepEqual(page.utterances, ['All tests pass.']);
+});
+
+const article = (html) => `
+  <article data-testid="agent-message">
+    <div class="absolute hidden"></div>
+    <div>${html}</div>
+  </article>`;
+
+test('asks the server for up to two sentences ahead of the one heard, and stopping stops them all', async (t) => {
+  const long = (n) => `This is sentence number ${n}, long enough to be read on its own.`;
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: article([1, 2, 3, 4, 5].map((n) => `<p>${long(n)}</p>`).join('')),
+    settings: { readAloud: true, ...SERVER },
+  });
+  readAloud(page).click();
+  await flush();
+  assert.deepEqual(page.played.map(({ input }) => input), [long(1), long(2), long(3)]);
+  assert.deepEqual(page.starts, [0, 1, 2]);
+
+  await page.finishPlaying();
+  assert.equal(speechRequests(page).length, 4);
+  assert.equal(page.queued.length, 3);
+
+  readAloud(page).click();
+  await flush();
+  assert.deepEqual(page.queued, []);
+  assert.equal(speechRequests(page).length, 4);
+  assert.equal(readAloud(page).getAttribute('aria-pressed'), 'false');
+});
+
+test('reads short pieces along with the next, after the first', async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: article('<p>Done.</p><ul><li>Tests pass</li><li>Lint passes</li><li>Build works</li></ul>'),
+    settings: { readAloud: true, ...SERVER },
+  });
+  readAloud(page).click();
+  await flush();
+
+  assert.deepEqual(page.played.map(({ input }) => input), [
+    'Done.',
+    'Tests pass. Lint passes. Build works',
+  ]);
+});
+
+test("waits for a slow server's audio once it starts answering", async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER },
+    before: (page) => {
+      page.voices = ON_DEVICE;
+      page.server.bodyDelay = 20000;
+    },
+  });
+  await page.setVoices(ON_DEVICE);
+  readAloud(page).click();
+  await flush();
+  await page.wait(20000);
+
+  assert.deepEqual(page.played.map(({ input }) => input), ['All tests pass.']);
+  assert.deepEqual(page.utterances, []);
+});
+
+test('says why the server turned a sentence down, as it says', async (t) => {
+  const { page, host } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER, serverVoice: 'af_heart' },
+    before: (page) => {
+      page.voices = ON_DEVICE;
+      const fetch = page.window.fetch;
+      page.window.fetch = async (url, init) =>
+        url.endsWith('/speech')
+          ? {
+              ok: false,
+              status: 400,
+              json: async () => ({ detail: { error: 'validation_error', message: 'Voice not found.' } }),
+            }
+          : fetch(url, init);
+    },
+  });
+  await page.setVoices(ON_DEVICE);
+  await mountPage(page, host, 'settings');
+  readAloud(page).click();
+  await flush();
+  assert.deepEqual(page.utterances, ['All tests pass.']);
+  assert.equal(
+    testid(page, 'voice-speechServer-status').textContent,
+    "The speech server answered 400: Voice not found, so your browser's voices read aloud instead.",
+  );
+});
+
+test("reads with the server's first voice when the one picked isn't on it, keeping the one picked", async (t) => {
+  const { page, host } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER, serverVoice: 'nova' },
+  });
+  readAloud(page).click();
+  await flush();
+  assert.equal(page.played[0].voice, 'af_heart');
+
+  await mountPage(page, host, 'settings');
+  assert.deepEqual(choices(page, 'serverVoice')[1], ['nova', 'Not on this server, so Automatic reads instead']);
+  assert.equal(JSON.parse(page.window.localStorage.getItem('openhands-voice:settings')).serverVoice, 'nova');
+});
+
+test('reads with the model entered, or tts-1', async (t) => {
+  const page = await settingsPage(t, SERVER);
+  assert.equal(testid(page, 'voice-speechServer-key').autocomplete, 'new-password');
+  testid(page, 'voice-preview').click();
+  await flush();
+  assert.equal(page.played[0].model, 'tts-1');
+
+  const model = testid(page, 'voice-serverModel');
+  model.value = ' kokoro ';
+  model.dispatchEvent(new page.window.Event('change'));
+  await flush();
+  assert.equal(JSON.parse(page.window.localStorage.getItem('openhands-voice:settings')).serverModel, 'kokoro');
+  testid(page, 'voice-preview').click();
+  await flush();
+  assert.equal(page.played[1].model, 'kokoro');
 });
 
 test('stopping while a sentence is fetched aborts it, and nothing plays after', async (t) => {
