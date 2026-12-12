@@ -32,6 +32,8 @@ const MINUTE_MS = 60000;
 const REPLY_CHECK_MS = 2000;
 const replyCheckMs = (waited) =>
   waited < MINUTE_MS ? REPLY_CHECK_MS : waited < 5 * MINUTE_MS ? 5000 : 10000;
+// How soon to check once Canvas's Stop goes, as a run stops.
+const RUN_STOPPED_CHECK_MS = 500;
 const SEND_CHECK_MS = 100;
 const SEND_TIMEOUT_MS = 3000;
 const TRANSCRIBE_TIMEOUT_MS = 30000;
@@ -130,6 +132,11 @@ export function voiceChat(host) {
   let turn = null;
   let wasPressed = false;
   let timer = 0;
+  // Whether the reply's next check is due, and whether Canvas's Stop has gone
+  // since the last, which it shows while a run goes.
+  let checkDue = false;
+  let runStopped = false;
+  let stopShown = !!document.querySelector(STOP);
   // Clearing what the mic heard for a question that's been answered.
   let clearing = 0;
   let stopDetector = null;
@@ -165,6 +172,8 @@ export function voiceChat(host) {
     turn = null;
     clearTimeout(timer);
     timer = 0;
+    checkDue = false;
+    runStopped = false;
     letSleep();
     stopTalkOver?.();
     stopTalkOver = null;
@@ -234,7 +243,7 @@ export function voiceChat(host) {
     if (!settings.autoSend && !turn.asked) {
       turn.stage = 'dictated';
       turn.dictated = Date.now();
-      timer = setTimeout(checkReply, REPLY_CHECK_MS);
+      scheduleCheck(REPLY_CHECK_MS);
       return;
     }
     turn.stage = 'sending';
@@ -283,7 +292,35 @@ export function voiceChat(host) {
 
   function waitForReply() {
     markWaiting(turn);
-    timer = setTimeout(checkReply, REPLY_CHECK_MS);
+    scheduleCheck(REPLY_CHECK_MS);
+  }
+
+  // Checks for the reply after ms, or soon once the run's stopped.
+  function scheduleCheck(ms) {
+    checkDue = true;
+    timer = setTimeout(
+      () => {
+        checkDue = false;
+        runStopped = false;
+        checkReply();
+      },
+      runStopped ? RUN_STOPPED_CHECK_MS : ms,
+    );
+  }
+
+  // Canvas swaps its Stop for Send as a run stops, so the reply's checked
+  // for then, rather than at the next check, which a long run puts up to 10
+  // seconds away.
+  function onRunChange() {
+    const shown = !!document.querySelector(STOP);
+    if (stopShown && !shown && turn) {
+      runStopped = true;
+      if (checkDue) {
+        clearTimeout(timer);
+        scheduleCheck(RUN_STOPPED_CHECK_MS);
+      }
+    }
+    stopShown = shown;
   }
 
   // Canvas's message box keeps its text in its own state, which hears input.
@@ -557,7 +594,7 @@ export function voiceChat(host) {
     if (!answered || (running && !needsYou) || (!running && !current.sawActive && !agentActed)) {
       // A long run can go on without the screen, until its reply's read.
       if (waitedForReply() >= AWAKE_WAITING_MS) letSleep();
-      timer = setTimeout(checkReply, replyCheckMs(waitedForReply()));
+      scheduleCheck(replyCheckMs(waitedForReply()));
       return;
     }
     if (needsYou && confirms()) {
@@ -720,6 +757,7 @@ export function voiceChat(host) {
     },
     onDomChange() {
       if (listening) onMicChange();
+      onRunChange();
     },
     dispose() {
       listen(false);

@@ -60,8 +60,10 @@ export function setupPage(
       failing: [],
       hold: false,
       held: [],
-      // How long its audio takes to arrive, once it starts answering.
+      // How long each part of its audio takes to arrive, once it starts
+      // answering, and how many bytes each part is, if it's in parts.
       bodyDelay: 0,
+      chunkBytes: 0,
       release() {
         for (const answer of page.server.held.splice(0)) answer();
       },
@@ -75,7 +77,8 @@ export function setupPage(
 
   window.fetch = async (url, init = {}) => {
     const { signal } = init;
-    page.server.requests.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {}, signal });
+    page.server.requests.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {}, signal, body: init.body });
+    const number = page.server.requests.length;
     if (page.server.hold) {
       await new Promise((resolve, reject) => {
         page.server.held.push(resolve);
@@ -89,14 +92,31 @@ export function setupPage(
       ok: status < 400,
       status,
       json: async () => page.server.voices,
-      arrayBuffer: async () => {
-        if (page.server.bodyDelay) {
-          await new Promise((resolve, reject) => {
-            setTimeout(resolve, page.server.bodyDelay);
-            signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-          });
-        }
-        return JSON.parse(init.body);
+      // A second of pcm, each sample the request's number, which tells what
+      // it was asked for once it plays.
+      body: {
+        getReader() {
+          const audio = new Uint8Array(48000);
+          new DataView(audio.buffer).setInt16(0, number, true);
+          for (let i = 2; i < audio.length; i += 2) audio.copyWithin(i, 0, 2);
+          const size = page.server.chunkBytes || audio.length;
+          let at = 0;
+          return {
+            async read() {
+              if (page.server.bodyDelay && at < audio.length) {
+                await new Promise((resolve, reject) => {
+                  setTimeout(resolve, page.server.bodyDelay);
+                  signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+                });
+              }
+              if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+              if (at >= audio.length) return { done: true };
+              const value = audio.slice(at, at + size);
+              at += size;
+              return { done: false, value };
+            },
+          };
+        },
       },
     };
   };
@@ -147,10 +167,10 @@ export function setupPage(
     createMediaStreamSource() {
       return { connect: (node) => node };
     }
-    // The speech server's audio, which the fake server's answers stand for.
-    // Each a second long.
-    async decodeAudioData(data) {
-      return Object.defineProperty({ ...data }, 'duration', { value: 1 });
+    // The speech server's audio, as the fake server's answers make it.
+    createBuffer(channels, length, sampleRate) {
+      const data = new Float32Array(length);
+      return { duration: length / sampleRate, getChannelData: () => data };
     }
     // Sources queued play in turn, the first of them playing.
     createBufferSource() {
@@ -162,7 +182,10 @@ export function setupPage(
           return gainNode;
         },
         start(when) {
-          page.played.push({ ...source.buffer, volume: source.gainNode.gain.value });
+          // What it was asked for, by the request's number in its samples.
+          const number = Math.round(source.buffer.getChannelData(0)[0] * 32768);
+          const asked = JSON.parse(page.server.requests[number - 1].body);
+          page.played.push({ ...asked, volume: source.gainNode.gain.value });
           page.starts.push(when);
           page.queued.push(source);
           page.playing = page.queued[0];
