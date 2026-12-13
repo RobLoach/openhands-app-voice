@@ -405,6 +405,21 @@ test('reads a message again without asking the server again', async (t) => {
   assert.equal(speechRequests(page).length, 2);
 });
 
+test('reads through the server when the browser turns down waking its audio without a click', async (t) => {
+  const { page } = await start(t, {
+    path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    body: MESSAGE,
+    settings: { readAloud: true, ...SERVER },
+    before: (page) => {
+      page.window.AudioContext.prototype.resume = () => Promise.reject(new Error('NotAllowedError'));
+    },
+  });
+  readAloud(page).click();
+  await flush();
+
+  assert.deepEqual(page.played.map(({ input }) => input), ['All tests pass.']);
+});
+
 test('stopping while a sentence is fetched aborts it, and nothing plays after', async (t) => {
   const { page } = await start(t, {
     path: '/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
