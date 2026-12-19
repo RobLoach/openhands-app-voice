@@ -881,6 +881,54 @@ test('"New chat" opens one', async (t) => {
   assert.deepEqual(page.utterances, ['New chat.']);
 });
 
+// Talking on the new chat page, beside an older chat, A. Sending opens the
+// new chat, B, unless Canvas is still making it.
+async function newChatTurn(t, { opens = true } = {}) {
+  const { page, host } = await start(t, {
+    path: '/conversations',
+    body: CHAT,
+    settings: { autoSend: true, readReplies: true },
+    finalResponse: 'Done. All **tests** pass.',
+    statuses: { [A]: 'finished' },
+    turns: { [A]: { user: 'm1', leaf: 'e1' } },
+    before: (page) => {
+      page.voices = ON_DEVICE;
+    },
+  });
+  mic(page).addEventListener('click', () => {
+    mic(page).setAttribute('aria-pressed', String(!listening(page)));
+  });
+  page.document.querySelector('[data-testid="submit-button"]').addEventListener('click', () => {
+    page.document.querySelector('[data-testid="chat-input"]').textContent = '';
+    if (!opens) return;
+    host.created[B] = Date.now();
+    host.turns[B] = { user: 'm2', leaf: 'm2' };
+    host.statuses[B] = 'running';
+    page.navigate(`/conversations/${B}`);
+  });
+  await say(page, 'Write a haiku');
+  return { page, host };
+}
+
+test('reads the reply in the chat Canvas opens for what you said on a new chat', async (t) => {
+  const { page, host } = await newChatTurn(t);
+  await page.wait(2000);
+  host.statuses[B] = 'finished';
+  host.turns[B].leaf = 'e2';
+  await page.wait(2000);
+
+  assert.deepEqual(page.utterances, ['Done.', 'All tests pass.']);
+});
+
+test("doesn't take an older chat you open, before Canvas opens the new one, as answering it", async (t) => {
+  const { page } = await newChatTurn(t, { opens: false });
+  page.navigate(`/conversations/${A}`);
+  await page.wait(4000);
+
+  assert.deepEqual(page.utterances, []);
+  assert.equal(listening(page), false);
+});
+
 // Canvas opening a new chat: its address changes at once, and it draws the
 // new page, with a mic of its own, a moment later.
 function opensNewChats(page, host, after = 500) {
