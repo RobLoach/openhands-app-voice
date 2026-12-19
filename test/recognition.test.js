@@ -120,6 +120,32 @@ test("downloads the language for Canvas's mic when the browser needs it", async 
   assert.equal(page.document.querySelector('[data-testid="voice-recognition-install"]'), null);
 });
 
+test("shows the Download button again when downloading the language throws", async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  const Fake = fakeRecognition(page, { language: 'downloadable' });
+  Fake.install = () => {
+    throw new Error('NotAllowedError');
+  };
+  await openSettings(page);
+  page.document.querySelector('[data-testid="voice-recognition-install"]').click();
+  await flush();
+
+  assert.match(status(page), /blocked until your browser downloads/);
+  const button = page.document.querySelector('[data-testid="voice-recognition-install"]');
+  assert.equal(button.disabled, false);
+});
+
+test("says Canvas's mic is blocked when the browser throws asking if it can recognise speech", async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  const Fake = fakeRecognition(page);
+  Fake.available = () => {
+    throw new Error('NotSupportedError');
+  };
+  await openSettings(page);
+
+  assert.match(status(page), /can't recognise American English on this device/);
+});
+
 test("says Canvas's mic is blocked where the browser can only recognise speech online", async (t) => {
   const page = setupPage(t, { url: SETTINGS_URL });
   fakeRecognition(page, { local: false });

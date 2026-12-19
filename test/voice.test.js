@@ -756,6 +756,18 @@ test('Stop the mic when I pause stops the mic once you stop talking for 3 second
   assert.equal(page.micStreams, 0);
 });
 
+test("Stop the mic when I pause lets go of its mic when it can't hear the level", async (t) => {
+  const { page } = await voiceChat(t, { handsFree: true });
+  page.window.AudioContext.prototype.createAnalyser = () => {
+    throw new Error('NotSupportedError');
+  };
+  mic(page).click();
+  await flush();
+
+  assert.equal(listening(page), true);
+  assert.equal(page.micStreams, 0);
+});
+
 test('Stop the mic when I pause stops the mic after 1.5 seconds', async (t) => {
   const { page } = await voiceChat(t, { handsFree: true, pauseBeforeSending: 'short' });
   await talk(page);

@@ -107,6 +107,7 @@ function watchMic(audio, onLevel) {
     context = null;
   }
 
-  start();
+  // The mic is let go of if its level can't be heard.
+  start().catch(stop);
   return stop;
 }
