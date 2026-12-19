@@ -4095,9 +4095,9 @@ function voiceChat(host) {
       path: `/api/conversations?${ids.map((id) => `ids=${conversationKey(id)}`).join('&')}`,
     });
   // The turn: its stage, the conversation it's in, null on a new chat until
-  // Canvas opens it, your last message there when it started, whether the
-  // run answering you was seen going, and the agent's latest event when it
-  // asked you to confirm, and once you've answered.
+  // Canvas opens it, when it started, your last message there then, whether
+  // the run answering you was seen going, and the agent's latest event when
+  // it asked you to confirm, and once you've answered.
   let turn = null;
   let wasPressed = false;
   let timer = 0;
@@ -4187,7 +4187,13 @@ function voiceChat(host) {
     // Pressing the mic while the reply is read talks over it.
     end({ keepDialog: !!asked });
     const id = openConversationId();
-    const current = { stage: 'listening', id, baseline: id ? undefined : null, sawActive: false };
+    const current = {
+      stage: 'listening',
+      id,
+      started: Date.now(),
+      baseline: id ? undefined : null,
+      sawActive: false,
+    };
     // The answer goes on with the turn that asked, still waiting for its
     // reply once you've confirmed.
     if (asked?.id === id) Object.assign(current, { asked: asked.question, ...carry(asked) });
@@ -4526,10 +4532,10 @@ function voiceChat(host) {
       return;
     }
     const current = turn;
-    current.id ??= openConversationId();
+    const id = current.id ?? openConversationId();
     let failed = false;
-    const info = current.id
-      ? await loadConversations([current.id])
+    const info = id
+      ? await loadConversations([id])
           .then(([result]) => result)
           .catch(() => {
             failed = true;
@@ -4537,6 +4543,15 @@ function voiceChat(host) {
           })
       : null;
     if (turn !== current) return;
+    // A new chat's turn goes on in the chat Canvas opens for it, but not in
+    // one that was there before it started, such as one you've opened since.
+    if (!current.id && info) {
+      if (Date.parse(info.created_at) < current.started) {
+        end();
+        return;
+      }
+      current.id = id;
+    }
     current.failures = failed ? (current.failures ?? 0) + 1 : 0;
     if (current.failures >= FAILED_CHECKS) {
       if (settings.readReplies) speak([SAY.unreachable]);
