@@ -627,9 +627,10 @@ function customizeLayout(host, header, content) {
 }
 
 // Keep voice on this device, for Canvas's mic: what you say is recognised on
-// this device too, or not at all. Without a Voice input server, Canvas's mic uses
-// the browser's own speech recognition, which sends what you say to Google
-// unless asked to process it locally, as Chrome 139 and later can.
+// this device too, or not at all, while a feature you talk to it with is on.
+// Without a Voice input server, Canvas's mic uses the browser's own speech
+// recognition, which sends what you say to Google unless asked to process it
+// locally, as Chrome 139 and later can.
 
 
 // The browser's speech recognition, by both its names, which Canvas looks up
@@ -665,6 +666,10 @@ function onDeviceOnly(Recognition) {
   };
 }
 
+// The features you talk to Canvas's mic with, without which it's left alone.
+const talking = () =>
+  settings.keyboardShortcut || settings.handsFree || settings.autoSend || settings.readReplies;
+
 function onDeviceRecognition() {
   function apply(on) {
     for (const name of NAMES) {
@@ -678,7 +683,7 @@ function onDeviceRecognition() {
     }
   }
   return {
-    refresh: () => apply(settings.onDeviceOnly),
+    refresh: () => apply(settings.onDeviceOnly && talking()),
     dispose: () => apply(false),
   };
 }
