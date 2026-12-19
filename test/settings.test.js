@@ -421,10 +421,18 @@ test("lists other apps' settings pages after Voice in Customize's menu", async (
   extras.click();
   assert.deepEqual(host.navigations, ['/extensions/openhands-app-extras/settings']);
 
-  // Rendered again, Canvas's sidebar adds no second Extras.
+  // Rendered again, Canvas's sidebar adds no second Extras, nor redraws it.
   page.document.body.insertAdjacentHTML('beforeend', appLink('openhands-app-extras', 'Extras'));
   await flush();
   assert.equal(asideLinks(page).length, 6);
+  assert.equal(asideLinks(page).at(-1), extras);
+
+  // Until its icon changes.
+  for (const link of page.document.querySelectorAll('body > a')) {
+    link.outerHTML = link.outerHTML.replace('rx="2"', 'rx="4"');
+  }
+  await flush();
+  assert.equal(asideLinks(page).at(-1).querySelector('rect').getAttribute('rx'), '4');
 });
 
 test("lists nothing more in Customize's menu without other apps, until Canvas links one", async (t) => {

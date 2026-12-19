@@ -90,22 +90,28 @@ function navLink(host, path, label, icon, active) {
 }
 
 // Every other app's pages, as Canvas links them in its sidebar: their path,
-// label and icon, sized as Customize's.
+// label and icon.
 function otherAppPages(name) {
   const pages = new Map();
   for (const link of document.querySelectorAll(APP_SIDEBAR_LINKS)) {
     const path = new URL(link.href, location.href).pathname.match(/\/extensions\/[^/]+\/.*$/)?.[0];
     if (!path || path.startsWith(`/extensions/${name}/`)) continue;
-    const icon = link.querySelector('svg')?.cloneNode(true);
-    icon?.setAttribute('width', '16');
-    icon?.setAttribute('height', '16');
-    pages.set(path, [path, link.textContent.trim(), icon?.outerHTML ?? NAV_ICONS.apps]);
+    pages.set(path, [path, link.textContent.trim(), link.querySelector('svg')]);
   }
   return [...pages.values()];
 }
 
-// The other apps' pages listed after Voice in a layout's menu, as last drawn.
+// The other apps' pages listed after Voice in a layout's menu, as last drawn,
+// their icons copied as they were.
 const listedApps = new WeakMap();
+const samePages = (pages, listed) =>
+  pages.length === listed?.length &&
+  pages.every(
+    ([path, label, icon], index) =>
+      path === listed[index][0] &&
+      label === listed[index][1] &&
+      (icon ? icon.isEqualNode(listed[index][2]) : !listed[index][2]),
+  );
 
 // Lists other apps' pages after Voice in the menu of a customizeLayout(),
 // never as the current page. Canvas may render its sidebar after the page,
@@ -113,12 +119,18 @@ const listedApps = new WeakMap();
 export function listOtherApps(host, root) {
   const menu = root.querySelector('aside > div');
   const pages = otherAppPages(host.extension.name);
-  const key = JSON.stringify(pages);
-  if (listedApps.get(menu) === key) return;
-  listedApps.set(menu, key);
+  if (samePages(pages, listedApps.get(menu))) return;
+  listedApps.set(menu, pages.map(([path, label, icon]) => [path, label, icon?.cloneNode(true)]));
   menu.querySelectorAll('[data-voice-app]').forEach((link) => link.remove());
   for (const [path, label, icon] of pages) {
-    const link = navLink(host, path, label, icon, false);
+    const link = navLink(host, path, label, icon ? '' : NAV_ICONS.apps, false);
+    // Its icon, sized as Customize's.
+    if (icon) {
+      const copy = icon.cloneNode(true);
+      copy.setAttribute('width', '16');
+      copy.setAttribute('height', '16');
+      link.firstElementChild.append(copy);
+    }
     link.dataset.voiceApp = '';
     menu.append(link);
   }
