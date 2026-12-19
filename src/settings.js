@@ -7,8 +7,11 @@ import { requestMic, speechProblem } from './audio.js';
 export const usingServer = () => settings.readWith === 'server' && !!settings.speechServer.trim();
 
 // Why nothing can be read aloud: there's no speech server picked, and the
-// browser can't.
-export const readingProblem = () => (usingServer() ? null : speechProblem());
+// browser can't, or has no voice it may read with, which speech.js says, as
+// it finds the voices.
+let voiceProblem = () => null;
+export const setVoiceProblem = (problem) => (voiceProblem = problem);
+export const readingProblem = () => (usingServer() ? null : speechProblem() || voiceProblem());
 
 // A switch with options is a choice between them instead, starting at its
 // default, one with voices a choice of the browser's voices, by name, or the
