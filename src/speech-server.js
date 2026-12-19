@@ -305,6 +305,8 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
   const gain = audio.createGain();
   gain.gain.value = volume;
   gain.connect(audio.destination);
+  // Let go of once it's read, failed or stopped.
+  const release = () => gain.disconnect();
   // The audio queued, how many pieces have played, when the last queued ends,
   // and once it has. Each part is let go of once it's played.
   const sources = new Set();
@@ -373,7 +375,9 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
         if (stopped) return;
         failed(error);
         await tail;
-        if (!stopped) onFailed(pieces.slice(index));
+        if (stopped) return;
+        release();
+        onFailed(pieces.slice(index));
         return;
       }
       if (stopped) return;
@@ -381,7 +385,10 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
       tail.then(() => {
         played = index + 1;
         onEnded();
-        if (!stopped && played === pieces.length) onDone();
+        if (!stopped && played === pieces.length) {
+          release();
+          onDone();
+        }
       });
     }
   };
@@ -393,12 +400,15 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
   const listed = name || settings.serverVoice ? Promise.resolve() : loadServerVoices();
   listed.then((error) => {
     if (stopped) return;
-    if (error) onFailed(sentences);
-    else run();
+    if (error) {
+      release();
+      onFailed(sentences);
+    } else run();
   });
   return () => {
     stopped = true;
     controller.abort();
+    release();
     onEnded();
     for (const source of sources) {
       try {

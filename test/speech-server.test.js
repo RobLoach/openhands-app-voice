@@ -112,6 +112,7 @@ test('Read aloud buttons read through the speech server, at the chosen speed and
   button.click();
   assert.equal(page.playing, null);
   assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(page.outputs.size, 0);
 });
 
 test("falls back to the browser's voices when the server fails, and the settings page says why", async (t) => {
@@ -129,6 +130,7 @@ test("falls back to the browser's voices when the server fails, and the settings
   await flush();
   assert.deepEqual(page.played, []);
   assert.deepEqual(page.utterances, ['All tests pass.']);
+  assert.equal(page.outputs.size, 0);
 
   await mountPage(page, host, 'settings');
   const status = testid(page, 'voice-speechServer-status');
@@ -391,6 +393,7 @@ test('reads a message again without asking the server again', async (t) => {
   readAloud(page).click();
   await flush();
   await page.finishPlaying();
+  assert.equal(page.outputs.size, 0);
   readAloud(page).click();
   await flush();
 
