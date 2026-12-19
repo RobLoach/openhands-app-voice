@@ -72,6 +72,8 @@ export function setupPage(
     starts: [],
     queued: [],
     playing: null,
+    // What's connected to the speakers.
+    outputs: new Set(),
     audioBlocked: false,
   };
 
@@ -141,7 +143,15 @@ export function setupPage(
     createGain() {
       const gain = { value: 0, setValueAtTime: (value) => (gain.value = value) };
       gain.exponentialRampToValueAtTime = () => {};
-      return { gain, connect: (node) => node };
+      const node = {
+        gain,
+        connect: (output) => {
+          if (output === this.destination) page.outputs.add(node);
+          return output;
+        },
+        disconnect: () => page.outputs.delete(node),
+      };
+      return node;
     }
     createOscillator() {
       const oscillator = {
