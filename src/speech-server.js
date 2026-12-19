@@ -394,7 +394,13 @@ export function playOnServer(sentences, { name, rate, volume, onDone, onFailed }
   listed.then((error) => {
     if (stopped) return;
     if (error) onFailed(sentences);
-    else run();
+    else
+      run().catch(async (error) => {
+        if (stopped) return;
+        failed(error);
+        await tail;
+        if (!stopped) onFailed(pieces.slice(played));
+      });
   });
   return () => {
     stopped = true;

@@ -350,7 +350,7 @@ function recognitionNote() {
     const button = textButton('voice-recognition-install', 'Download', async () => {
       button.disabled = true;
       text.textContent = 'Downloading…';
-      await Promise.resolve(install()).catch(() => {});
+      await Promise.resolve().then(install).catch(() => {});
       show();
     });
     note.append(button);

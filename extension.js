@@ -713,7 +713,9 @@ async function recognitionStatus() {
   }
   const language = recognitionLanguage();
   const options = { langs: [language], processLocally: true };
-  const state = await Promise.resolve(Recognition.available(options)).catch(() => 'unavailable');
+  const state = await Promise.resolve()
+    .then(() => Recognition.available(options))
+    .catch(() => 'unavailable');
   if (state === 'available') {
     return { text: "Canvas's mic recognises what you say on this device." };
   }
@@ -2637,7 +2639,13 @@ function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
   listed.then((error) => {
     if (stopped) return;
     if (error) onFailed(sentences);
-    else run();
+    else
+      run().catch(async (error) => {
+        if (stopped) return;
+        failed(error);
+        await tail;
+        if (!stopped) onFailed(pieces.slice(played));
+      });
   });
   return () => {
     stopped = true;
@@ -3336,7 +3344,7 @@ function recognitionNote() {
     const button = textButton('voice-recognition-install', 'Download', async () => {
       button.disabled = true;
       text.textContent = 'Downloading…';
-      await Promise.resolve(install()).catch(() => {});
+      await Promise.resolve().then(install).catch(() => {});
       show();
     });
     note.append(button);
@@ -3976,7 +3984,8 @@ function watchMic(audio, onLevel) {
     context = null;
   }
 
-  start();
+  // The mic is let go of if its level can't be heard.
+  start().catch(stop);
   return stop;
 }
 

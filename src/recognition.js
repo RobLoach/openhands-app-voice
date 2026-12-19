@@ -87,7 +87,9 @@ export async function recognitionStatus() {
   }
   const language = recognitionLanguage();
   const options = { langs: [language], processLocally: true };
-  const state = await Promise.resolve(Recognition.available(options)).catch(() => 'unavailable');
+  const state = await Promise.resolve()
+    .then(() => Recognition.available(options))
+    .catch(() => 'unavailable');
   if (state === 'available') {
     return { text: "Canvas's mic recognises what you say on this device." };
   }
