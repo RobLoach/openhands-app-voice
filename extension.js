@@ -537,22 +537,28 @@ function navLink(host, path, label, icon, active) {
 }
 
 // Every other app's pages, as Canvas links them in its sidebar: their path,
-// label and icon, sized as Customize's.
+// label and icon.
 function otherAppPages(name) {
   const pages = new Map();
   for (const link of document.querySelectorAll(APP_SIDEBAR_LINKS)) {
     const path = new URL(link.href, location.href).pathname.match(/\/extensions\/[^/]+\/.*$/)?.[0];
     if (!path || path.startsWith(`/extensions/${name}/`)) continue;
-    const icon = link.querySelector('svg')?.cloneNode(true);
-    icon?.setAttribute('width', '16');
-    icon?.setAttribute('height', '16');
-    pages.set(path, [path, link.textContent.trim(), icon?.outerHTML ?? NAV_ICONS.apps]);
+    pages.set(path, [path, link.textContent.trim(), link.querySelector('svg')]);
   }
   return [...pages.values()];
 }
 
-// The other apps' pages listed after Voice in a layout's menu, as last drawn.
+// The other apps' pages listed after Voice in a layout's menu, as last drawn,
+// their icons copied as they were.
 const listedApps = new WeakMap();
+const samePages = (pages, listed) =>
+  pages.length === listed?.length &&
+  pages.every(
+    ([path, label, icon], index) =>
+      path === listed[index][0] &&
+      label === listed[index][1] &&
+      (icon ? icon.isEqualNode(listed[index][2]) : !listed[index][2]),
+  );
 
 // Lists other apps' pages after Voice in the menu of a customizeLayout(),
 // never as the current page. Canvas may render its sidebar after the page,
@@ -560,12 +566,18 @@ const listedApps = new WeakMap();
 function listOtherApps(host, root) {
   const menu = root.querySelector('aside > div');
   const pages = otherAppPages(host.extension.name);
-  const key = JSON.stringify(pages);
-  if (listedApps.get(menu) === key) return;
-  listedApps.set(menu, key);
+  if (samePages(pages, listedApps.get(menu))) return;
+  listedApps.set(menu, pages.map(([path, label, icon]) => [path, label, icon?.cloneNode(true)]));
   menu.querySelectorAll('[data-voice-app]').forEach((link) => link.remove());
   for (const [path, label, icon] of pages) {
-    const link = navLink(host, path, label, icon, false);
+    const link = navLink(host, path, label, icon ? '' : NAV_ICONS.apps, false);
+    // Its icon, sized as Customize's.
+    if (icon) {
+      const copy = icon.cloneNode(true);
+      copy.setAttribute('width', '16');
+      copy.setAttribute('height', '16');
+      link.firstElementChild.append(copy);
+    }
     link.dataset.voiceApp = '';
     menu.append(link);
   }
@@ -630,9 +642,10 @@ function customizeLayout(host, header, content) {
 }
 
 // Keep voice on this device, for Canvas's mic: what you say is recognised on
-// this device too, or not at all. Without a Voice input server, Canvas's mic uses
-// the browser's own speech recognition, which sends what you say to Google
-// unless asked to process it locally, as Chrome 139 and later can.
+// this device too, or not at all, while a feature you talk to it with is on.
+// Without a Voice input server, Canvas's mic uses the browser's own speech
+// recognition, which sends what you say to Google unless asked to process it
+// locally, as Chrome 139 and later can.
 
 
 // The browser's speech recognition, by both its names, which Canvas looks up
@@ -668,6 +681,10 @@ function onDeviceOnly(Recognition) {
   };
 }
 
+// The features you talk to Canvas's mic with, without which it's left alone.
+const talking = () =>
+  settings.keyboardShortcut || settings.handsFree || settings.autoSend || settings.readReplies;
+
 function onDeviceRecognition() {
   function apply(on) {
     for (const name of NAMES) {
@@ -681,7 +698,7 @@ function onDeviceRecognition() {
     }
   }
   return {
-    refresh: () => apply(settings.onDeviceOnly),
+    refresh: () => apply(settings.onDeviceOnly && talking()),
     dispose: () => apply(false),
   };
 }
@@ -716,7 +733,9 @@ async function recognitionStatus() {
   }
   const language = recognitionLanguage();
   const options = { langs: [language], processLocally: true };
-  const state = await Promise.resolve(Recognition.available(options)).catch(() => 'unavailable');
+  const state = await Promise.resolve()
+    .then(() => Recognition.available(options))
+    .catch(() => 'unavailable');
   if (state === 'available') {
     return { text: "Canvas's mic recognises what you say on this device." };
   }
@@ -2640,7 +2659,13 @@ function playOnServer(sentences, { name, rate, volume, onDone, onFailed }) {
   listed.then((error) => {
     if (stopped) return;
     if (error) onFailed(sentences);
-    else run();
+    else
+      run().catch(async (error) => {
+        if (stopped) return;
+        failed(error);
+        await tail;
+        if (!stopped) onFailed(pieces.slice(played));
+      });
   });
   return () => {
     stopped = true;
@@ -3347,7 +3372,7 @@ function recognitionNote() {
     const button = textButton('voice-recognition-install', 'Download', async () => {
       button.disabled = true;
       text.textContent = 'Downloading…';
-      await Promise.resolve(install()).catch(() => {});
+      await Promise.resolve().then(install).catch(() => {});
       show();
     });
     note.append(button);
@@ -3987,7 +4012,8 @@ function watchMic(audio, onLevel) {
     context = null;
   }
 
-  start();
+  // The mic is let go of if its level can't be heard.
+  start().catch(stop);
   return stop;
 }
 
@@ -4101,9 +4127,9 @@ function voiceChat(host) {
       path: `/api/conversations?${ids.map((id) => `ids=${conversationKey(id)}`).join('&')}`,
     });
   // The turn: its stage, the conversation it's in, null on a new chat until
-  // Canvas opens it, your last message there when it started, whether the
-  // run answering you was seen going, and the agent's latest event when it
-  // asked you to confirm, and once you've answered.
+  // Canvas opens it, when it started, your last message there then, whether
+  // the run answering you was seen going, and the agent's latest event when
+  // it asked you to confirm, and once you've answered.
   let turn = null;
   let wasPressed = false;
   let timer = 0;
@@ -4193,7 +4219,13 @@ function voiceChat(host) {
     // Pressing the mic while the reply is read talks over it.
     end({ keepDialog: !!asked });
     const id = openConversationId();
-    const current = { stage: 'listening', id, baseline: id ? undefined : null, sawActive: false };
+    const current = {
+      stage: 'listening',
+      id,
+      started: Date.now(),
+      baseline: id ? undefined : null,
+      sawActive: false,
+    };
     // The answer goes on with the turn that asked, still waiting for its
     // reply once you've confirmed.
     if (asked?.id === id) Object.assign(current, { asked: asked.question, ...carry(asked) });
@@ -4532,10 +4564,10 @@ function voiceChat(host) {
       return;
     }
     const current = turn;
-    current.id ??= openConversationId();
+    const id = current.id ?? openConversationId();
     let failed = false;
-    const info = current.id
-      ? await loadConversations([current.id])
+    const info = id
+      ? await loadConversations([id])
           .then(([result]) => result)
           .catch(() => {
             failed = true;
@@ -4543,6 +4575,15 @@ function voiceChat(host) {
           })
       : null;
     if (turn !== current) return;
+    // A new chat's turn goes on in the chat Canvas opens for it, but not in
+    // one that was there before it started, such as one you've opened since.
+    if (!current.id && info) {
+      if (Date.parse(info.created_at) < current.started) {
+        end();
+        return;
+      }
+      current.id = id;
+    }
     current.failures = failed ? (current.failures ?? 0) + 1 : 0;
     if (current.failures >= FAILED_CHECKS) {
       if (settings.readReplies) speak([SAY.unreachable]);

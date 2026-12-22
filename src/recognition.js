@@ -1,7 +1,8 @@
 // Keep voice on this device, for Canvas's mic: what you say is recognised on
-// this device too, or not at all. Without a Voice input server, Canvas's mic uses
-// the browser's own speech recognition, which sends what you say to Google
-// unless asked to process it locally, as Chrome 139 and later can.
+// this device too, or not at all, while a feature you talk to it with is on.
+// Without a Voice input server, Canvas's mic uses the browser's own speech
+// recognition, which sends what you say to Google unless asked to process it
+// locally, as Chrome 139 and later can.
 
 import { canvasLanguage, voiceInputServer } from './canvas.js';
 import { settings } from './settings.js';
@@ -39,6 +40,10 @@ function onDeviceOnly(Recognition) {
   };
 }
 
+// The features you talk to Canvas's mic with, without which it's left alone.
+const talking = () =>
+  settings.keyboardShortcut || settings.handsFree || settings.autoSend || settings.readReplies;
+
 export function onDeviceRecognition() {
   function apply(on) {
     for (const name of NAMES) {
@@ -52,7 +57,7 @@ export function onDeviceRecognition() {
     }
   }
   return {
-    refresh: () => apply(settings.onDeviceOnly),
+    refresh: () => apply(settings.onDeviceOnly && talking()),
     dispose: () => apply(false),
   };
 }
@@ -87,7 +92,9 @@ export async function recognitionStatus() {
   }
   const language = recognitionLanguage();
   const options = { langs: [language], processLocally: true };
-  const state = await Promise.resolve(Recognition.available(options)).catch(() => 'unavailable');
+  const state = await Promise.resolve()
+    .then(() => Recognition.available(options))
+    .catch(() => 'unavailable');
   if (state === 'available') {
     return { text: "Canvas's mic recognises what you say on this device." };
   }

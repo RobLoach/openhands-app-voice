@@ -341,6 +341,8 @@ export function fakeHost({
   tags = {},
   // Each conversation's events, oldest first, by id.
   events = {},
+  // When each conversation was created, in ms, by id, or long ago.
+  created = {},
 } = {}) {
   const host = {
     apiVersion: '1',
@@ -351,6 +353,7 @@ export function fakeHost({
     finalResponse,
     tags,
     events,
+    created,
     // Whether searching a conversation's events fails.
     eventsFail: false,
     requests: [],
@@ -413,6 +416,7 @@ export function fakeHost({
           execution_status: host.statuses[id] ?? 'idle',
           last_user_message_id: host.turns[id]?.user ?? null,
           leaf_event_id: host.turns[id]?.leaf ?? null,
+          created_at: new Date(host.created[id] ?? 0).toISOString(),
         }));
       },
     },

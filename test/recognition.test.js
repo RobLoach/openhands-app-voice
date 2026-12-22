@@ -45,8 +45,11 @@ function fakeRecognition(page, { local = true, language = 'available' } = {}) {
 // Canvas's mic starting to listen, as it looks the recognition up each time.
 const listen = (page) => new page.window.webkitSpeechRecognition().start();
 
+// A feature you talk to Canvas's mic with.
+const TALKING = { autoSend: true };
+
 test("recognises what you say to Canvas's mic on this device, by default", async (t) => {
-  const page = setupPage(t);
+  const page = setupPage(t, { settings: TALKING });
   fakeRecognition(page);
   await activateExtension(page, fakeHost());
   listen(page);
@@ -55,7 +58,7 @@ test("recognises what you say to Canvas's mic on this device, by default", async
 });
 
 test("blocks Canvas's mic where the browser can only recognise speech online", async (t) => {
-  const page = setupPage(t);
+  const page = setupPage(t, { settings: TALKING });
   fakeRecognition(page, { local: false });
   await activateExtension(page, fakeHost());
 
@@ -64,16 +67,32 @@ test("blocks Canvas's mic where the browser can only recognise speech online", a
 });
 
 test("leaves Canvas's mic alone with Keep voice on this device off, and once the app's gone", async (t) => {
-  const page = setupPage(t, { settings: { onDeviceOnly: false } });
+  const page = setupPage(t, { settings: { ...TALKING, onDeviceOnly: false } });
   const Fake = fakeRecognition(page, { local: false });
   const dispose = await activateExtension(page, fakeHost());
   listen(page);
   assert.equal(page.recognitions.length, 1);
 
-  await page.changeSettings({ onDeviceOnly: true });
+  await page.changeSettings({ ...TALKING, onDeviceOnly: true });
   assert.notEqual(page.window.webkitSpeechRecognition, Fake);
   dispose();
   assert.equal(page.window.webkitSpeechRecognition, Fake);
+});
+
+test("leaves Canvas's mic alone until a feature you talk to it with is on", async (t) => {
+  const page = setupPage(t);
+  const Fake = fakeRecognition(page, { local: false });
+  await activateExtension(page, fakeHost());
+  assert.equal(page.window.webkitSpeechRecognition, Fake);
+  listen(page);
+  assert.equal(page.recognitions.length, 1);
+
+  for (const key of ['keyboardShortcut', 'handsFree', 'autoSend', 'readReplies']) {
+    await page.changeSettings({ [key]: true });
+    assert.notEqual(page.window.webkitSpeechRecognition, Fake, key);
+    await page.changeSettings({});
+    assert.equal(page.window.webkitSpeechRecognition, Fake, key);
+  }
 });
 
 const status = (page) =>
@@ -99,6 +118,32 @@ test("downloads the language for Canvas's mic when the browser needs it", async 
   assert.equal(page.installs, 1);
   assert.equal(status(page), "Canvas's mic recognises what you say on this device.");
   assert.equal(page.document.querySelector('[data-testid="voice-recognition-install"]'), null);
+});
+
+test("shows the Download button again when downloading the language throws", async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  const Fake = fakeRecognition(page, { language: 'downloadable' });
+  Fake.install = () => {
+    throw new Error('NotAllowedError');
+  };
+  await openSettings(page);
+  page.document.querySelector('[data-testid="voice-recognition-install"]').click();
+  await flush();
+
+  assert.match(status(page), /blocked until your browser downloads/);
+  const button = page.document.querySelector('[data-testid="voice-recognition-install"]');
+  assert.equal(button.disabled, false);
+});
+
+test("says Canvas's mic is blocked when the browser throws asking if it can recognise speech", async (t) => {
+  const page = setupPage(t, { url: SETTINGS_URL });
+  const Fake = fakeRecognition(page);
+  Fake.available = () => {
+    throw new Error('NotSupportedError');
+  };
+  await openSettings(page);
+
+  assert.match(status(page), /can't recognise American English on this device/);
 });
 
 test("says Canvas's mic is blocked where the browser can only recognise speech online", async (t) => {
