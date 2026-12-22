@@ -467,6 +467,22 @@ test('says when there are no voices on this device', async (t) => {
   assert.deepEqual(voiceChoices(page), [['Automatic', 'No voices on this device']]);
 });
 
+test('says why replies and messages are not read aloud with only online voices', async (t) => {
+  const page = setupPage(t, {
+    url: 'https://canvas.test/extensions/openhands-app-voice/settings',
+    settings: { readReplies: true, readAloud: true },
+  });
+  page.voices = [EMMA];
+  await openSettings(page);
+  const hint = (key) => page.document.getElementById(`voice-${key}-hint`).textContent;
+
+  assert.match(hint('readReplies'), /no voices on this device/);
+  assert.match(hint('readAloud'), /no voices on this device/);
+
+  await page.changeSettings({ readReplies: true, readAloud: true, onDeviceOnly: false });
+  assert.equal(hint('readAloud'), "Add a button to the agent's messages that reads them aloud.");
+});
+
 test("counts voices as online by their names and ids too, not only by what the browser says", async (t) => {
   const page = setupPage(t, {
     url: 'https://canvas.test/extensions/openhands-app-voice/settings',

@@ -5,7 +5,7 @@
 import { WebSpeechVoiceManager } from '@readium/speech';
 import { speechProblem } from './audio.js';
 import { canvasLanguage } from './canvas.js';
-import { chosen, settings } from './settings.js';
+import { chosen, setVoiceProblem, settings } from './settings.js';
 import { playOnServer, usingServer, wakeServerAudio } from './speech-server.js';
 
 // Only English voices so far.
@@ -254,6 +254,14 @@ function chosenVoice(name = settings.voice) {
     null
   );
 }
+
+// Once the voices are found, none on this device to read with while Keep
+// voice on this device is on.
+setVoiceProblem(() =>
+  settings.onDeviceOnly && manager && !chosenVoice()
+    ? 'Your browser has no voices on this device. Turn off Keep voice on this device to read with its online ones.'
+    : null,
+);
 
 // What's queued to be read, and what to tell whoever asked for it if it's
 // stopped first. Chrome forgets to say an utterance ended once nothing

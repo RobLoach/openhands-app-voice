@@ -87,8 +87,11 @@ async function requestMic() {
 const usingServer = () => settings.readWith === 'server' && !!settings.speechServer.trim();
 
 // Why nothing can be read aloud: there's no speech server picked, and the
-// browser can't.
-const readingProblem = () => (usingServer() ? null : speechProblem());
+// browser can't, or has no voice it may read with, which speech.js says, as
+// it finds the voices.
+let voiceProblem = () => null;
+const setVoiceProblem = (problem) => (voiceProblem = problem);
+const readingProblem = () => (usingServer() ? null : speechProblem() || voiceProblem());
 
 // A switch with options is a choice between them instead, starting at its
 // default, one with voices a choice of the browser's voices, by name, or the
@@ -2929,6 +2932,14 @@ function chosenVoice(name = settings.voice) {
     null
   );
 }
+
+// Once the voices are found, none on this device to read with while Keep
+// voice on this device is on.
+setVoiceProblem(() =>
+  settings.onDeviceOnly && manager && !chosenVoice()
+    ? 'Your browser has no voices on this device. Turn off Keep voice on this device to read with its online ones.'
+    : null,
+);
 
 // What's queued to be read, and what to tell whoever asked for it if it's
 // stopped first. Chrome forgets to say an utterance ended once nothing
